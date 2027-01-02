@@ -49,14 +49,27 @@ export function setup1() {
         store.set('shake', G.shakeOn ? '1' : '0');
         showShake();
     });
-    G.bloodOn = store.get('blood', '1') !== '0';
+    const savedBlood = store.get('blood', '1');
+    G.bloodLevel = savedBlood === '0' ? 'off' : savedBlood === 'low' ? 'low' : 'full';
+    G.bloodOn = G.bloodLevel !== 'off';
     const showBlood = () => {
-        $('btn-blood').textContent = G.bloodOn ? 'الدم: يعمل' : 'الدم: مغلق';
+        $('btn-blood').textContent = G.bloodLevel === 'off' ? 'الدم: مغلق' : G.bloodLevel === 'low' ? 'الدم: مخفف' : 'الدم: يعمل';
     };
     showBlood();
     $('btn-blood').addEventListener('click', () => {
-        G.bloodOn = !G.bloodOn;
-        store.set('blood', G.bloodOn ? '1' : '0');
+        G.bloodLevel = G.bloodLevel === 'full' ? 'low' : G.bloodLevel === 'low' ? 'off' : 'full';
+        G.bloodOn = G.bloodLevel !== 'off';
+        store.set('blood', G.bloodLevel === 'off' ? '0' : G.bloodLevel === 'low' ? 'low' : '1');
         showBlood();
+    });
+    G.hapticsOn = store.get('haptics', '1') !== '0';
+    const showHaptics = () => {
+        $('btn-haptics').textContent = G.hapticsOn ? 'الاهتزاز: يعمل' : 'الاهتزاز: مغلق';
+    };
+    showHaptics();
+    $('btn-haptics').addEventListener('click', () => {
+        G.hapticsOn = !G.hapticsOn;
+        store.set('haptics', G.hapticsOn ? '1' : '0');
+        showHaptics();
     });
 }

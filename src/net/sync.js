@@ -3,6 +3,7 @@ import { sfx } from '../audio/sfx.js';
 import { voice } from '../audio/voice.js';
 import { fighters } from '../combat/knight.js';
 import { outcome, tmpQ, tmpV } from '../combat/outcome.js';
+import { applyGearState } from '../combat/gear.js';
 import { UP } from '../combat/poses.js';
 import { clamp, lerp } from '../core/math.js';
 import { G } from '../core/shared.js';
@@ -72,7 +73,7 @@ export function startOnline() {
 export function hostStart() {
     const r = net.roster;
     if (!net.host || r.live) return;
-    const foe = r.mode === 3 ? r.slots.filter(Boolean).length >= 2 : [0, 2].some(i => r.slots[i]) && [1, 3].some(i => r.slots[i]);
+    const foe = r.mode === 3 ? r.slots.filter(Boolean).length >= 2 : r.slots.some((id, i) => id && i % 2 === 0) && r.slots.some((id, i) => id && i % 2 === 1);
     if (!foe) {
         netMsg('بانتظار لاعب خصم للبدء...');
         return;
@@ -165,7 +166,19 @@ export function netBreak(id) {
 }
 export function netEvent(victim, from, kind, dmg, heavy, type) {
     if (!net.live) return;
-    net.evOut.push([++net.evId, victim.id, from.id, KINDS.indexOf(kind), Math.round(dmg), heavy ? 1 : 0, AT.indexOf(type)]);
+    net.evOut.push([
+        ++net.evId,
+        victim.id,
+        from.id,
+        KINDS.indexOf(kind),
+        Math.round(dmg),
+        heavy ? 1 : 0,
+        AT.indexOf(type),
+        victim.shieldHits || 0,
+        victim.helmetHits || 0,
+        victim.shieldBroken ? 1 : 0,
+        victim.helmetOff ? 1 : 0
+    ]);
     if (net.evOut.length > 14) net.evOut.shift();
     net.sendT = 0;
 }
@@ -182,6 +195,7 @@ export function readEventsList(peer, list, rs) {
             kind = KINDS[e[3]];
         if (!v || !f || !kind || ownerOf(v.id) !== peer || v.team === f.team) continue;
         outcome(v, f, kind, num(e[4], 0, 100), !!e[5], AT[e[6]] || 'right');
+        if (e.length > 7) applyGearState(v, num(e[7], 0, 8), num(e[8], 0, 8), !!e[9], !!e[10]);
     }
 }
 // محاولة إصابة من المهاجم: [haId, victimId, fromId, typeIdx, power*100, victimX*100, victimZ*100, victimYaw*1000, tMs]
@@ -477,7 +491,7 @@ export function setup1() {
     // يزيل الفراغات حتى يطابق رقم كل لاعب ترتيبه (حر للجميع فقط؛ في الفرق الخانة تحدد الفريق)
     compactSlots = slots => {
         const full = slots.filter(Boolean);
-        return [...full, ...Array(slots.length - full.length).fill(null)];
+        return [...full, ...Array(Math.max(0, 8 - full.length)).fill(null)];
     };
     relTeam = side => (side === net.side ? 'blue' : 'red');
     r2 = v => Math.round(v * 100) / 100;

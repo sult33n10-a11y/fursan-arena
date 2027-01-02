@@ -35,10 +35,5 @@ export function setup1() {
             return b;
         })
     );
-    $('map-effects').checked = store.get('effects', '1') === '1';
-    $('map-effects').addEventListener('change', () => {
-        store.set('effects', $('map-effects').checked ? '1' : '0');
-        announce();
-    });
     draw();
 }

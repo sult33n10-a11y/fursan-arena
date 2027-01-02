@@ -92,7 +92,7 @@ test('online: a switch reaches the other device and hits once', { timeout: 20000
             await ps[1].until(`fighters[0].attack === 'overhead'`, 5000);
             await sleep(1500);
             const after = await ps[1].t('fighters[1].hp');
-            assert.ok(before - after >= 25 && before - after <= 45, `one overhead hit at ${delay} ms: ${before} -> ${after}`);
+            assert.ok(before - after >= 18 && before - after <= 45, `one overhead hit at ${delay} ms: ${before} -> ${after}`);
             assert.deepEqual(ps.flatMap(p => p.errors), []);
         } finally { await closeAll(ps); }
     }

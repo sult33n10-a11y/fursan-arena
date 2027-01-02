@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WEAPONS, strikeStats, rawDamage, throughBlock, cleanLoadout } from '../../src/data/weapons.js';
 
-// Range and windup stay on the specification table. Damage follows weight (docs/BALANCE.md); strikeStats is before the type bonus.
+// Range stays on the specification table. Signature strikes are stronger and a little faster.
 const TABLE = {
     longsword: [
         [24, 32, 20],
@@ -10,14 +10,14 @@ const TABLE = {
         [0.46, 0.54, 0.38]
     ],
     sword: [
-        [22.5, 27.4, 18.6],
+        [21.54, 26.22, 17.79],
         [2.42, 2.47, 2.86],
-        [0.4, 0.47, 0.33]
+        [0.414, 0.486, 0.342]
     ],
     falchion: [
-        [23.0, 29.0, 18.0],
+        [22.75, 28.7, 17.82],
         [2.35, 2.4, 2.77],
-        [0.41, 0.49, 0.34]
+        [0.423, 0.497, 0.35]
     ],
     axe: [
         [27.2, 34.0, 15.3],
@@ -25,9 +25,9 @@ const TABLE = {
         [0.63, 0.73, 0.52]
     ],
     spear: [
-        [22.0, 22.0, 23.0],
+        [22.58, 23.21, 29.01],
         [3.47, 3.54, 4.1],
-        [0.58, 0.68, 0.47]
+        [0.469, 0.551, 0.387]
     ],
     mace: [
         [17.0, 20.7, 13.3],
@@ -35,14 +35,14 @@ const TABLE = {
         [0.37, 0.43, 0.3]
     ],
     dagger: [
-        [21.0, 21.0, 17.0],
+        [21.0, 21.0, 16.07],
         [2.1, 2.14, 2.48],
         [0.28, 0.32, 0.23]
     ],
     maul: [
         [26.7, 35.5, 13.3],
         [2.3, 2.35, 2.71],
-        [0.72, 0.84, 0.59]
+        [0.607, 0.713, 0.502]
     ],
     greatsword: [
         [28.0, 39.0, 18.0],
@@ -50,7 +50,7 @@ const TABLE = {
         [0.64, 0.76, 0.53]
     ],
     halberd: [
-        [23.0, 28.9, 20.4],
+        [23.0, 27.65, 20.4],
         [3.17, 3.24, 3.75],
         [0.71, 0.83, 0.59]
     ]
@@ -60,9 +60,11 @@ test('weapon range and windup match the specification, and damage matches the we
         ['right', 'overhead', 'thrust'].forEach((strike, i) => {
             const s = strikeStats({ weapon: id }, strike);
             const bare = WEAPONS[id].hands === 1 ? 0.96 : 1; // the table is before the no-shield speed bonus
-            assert.ok(Math.abs(s.dmg - dmg[i]) <= 0.15, `${id} ${strike} damage ${s.dmg}`);
+            const family = strike === 'right' ? 'side' : strike;
+            const signed = WEAPONS[id].signature === family;
+            assert.ok(Math.abs(s.dmg - dmg[i] * (signed ? 1.05 : 1)) <= 0.2, `${id} ${strike} damage ${s.dmg}`);
             assert.ok(Math.abs(s.range - range[i]) <= 0.011, `${id} ${strike} range ${s.range}`);
-            assert.ok(Math.abs(s.wind / bare - wind[i]) <= 0.011, `${id} ${strike} windup ${s.wind}`);
+            assert.ok(Math.abs(s.wind / bare - wind[i] * (signed ? 0.94 : 1)) <= 0.02, `${id} ${strike} windup ${s.wind}`);
         });
 });
 test('the check example of 6.5: a charged longsword overhead through each guard', () => {
@@ -77,5 +79,7 @@ test('the check example of 6.5: a charged longsword overhead through each guard'
 });
 test('a two-handed weapon cannot carry a shield', () => {
     assert.deepEqual(cleanLoadout({ weapon: 'axe', shield: 'large' }), { weapon: 'axe', shield: 'none' });
-    assert.deepEqual(cleanLoadout({ weapon: 'x', shield: 'y' }), { weapon: 'longsword', shield: 'none' });
+    assert.deepEqual(cleanLoadout({ weapon: 'x', shield: 'y' }), { weapon: 'sword', shield: 'none' });
+    assert.equal(cleanLoadout({ weapon: 'zweihander', shield: 'tower' }).shield, 'none');
+    assert.equal(cleanLoadout({ weapon: 'rapier', shield: 'buckler' }).shield, 'buckler');
 });

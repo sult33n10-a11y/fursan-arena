@@ -27,22 +27,24 @@ test('a full tournament reaches the title', { timeout: 120000 }, async () => {
     }
 });
 
-test('each map effect can be triggered', { timeout: 120000 }, async () => {
+test('maps do not change walking, knockdowns, or health', { timeout: 120000 }, async () => {
     const srv = await startServer();
     const p = await openSim(srv);
     try {
         await p.t(`window.__run = s => { for (let i = 0; i < Math.round(s * 60); i++) step(1 / 60); }`);
-        const desert = await p.t(
-            `(() => { effects = true; launch(1); loadMap('desert'); __run(3.2); const walk = load => { player.setLoadout(load); player.vel.set(0, 0, 0); player.pos.set(0, 0, 0); player.yaw = 0; const z0 = player.pos.z; for (let i = 0; i < 30; i++) { player.moveX = 0; player.moveZ = 1; player.move(1 / 60); } return Math.abs(player.pos.z - z0); }; return [walk({ weapon: 'dagger', shield: 'none' }), walk({ weapon: 'maul', shield: 'none' })]; })()`
-        );
-        assert.ok(desert[0] > desert[1], 'heavy gear walks slower in the desert');
+        const walk = map =>
+            p.t(
+                `(() => { launch(1); loadMap('${map}'); __run(3.2); player.setLoadout({ weapon: 'dagger', shield: 'none' }); player.vel.set(0, 0, 0); player.pos.set(0, 0, 0); player.yaw = 0; const z0 = player.pos.z; for (let i = 0; i < 30; i++) { player.moveX = 0; player.moveZ = 1; player.move(1 / 60); } return Math.abs(player.pos.z - z0); })()`
+            );
+        const arena = await walk('arena');
+        const desert = await walk('desert');
+        assert.ok(Math.abs(arena - desert) < 0.05, `arena ${arena} desert ${desert}`);
         const forest = await p.t(
-            `(() => { launch(1); loadMap('forest'); __run(3.2); player.setLoadout({ weapon: 'dagger', shield: 'none' }); player.pos.set(2.4, 0, 1.6); player.dashX = 0; player.dashZ = 0; player.set('dash', 0.4); __run(0.05); const down = player.st; player.stuck = 0; player.pos.set(-3.2, 0, 2.2); __run(0.05); return [down, player.stuck]; })()`
+            `(() => { launch(1); loadMap('forest'); __run(3.2); player.setLoadout({ weapon: 'dagger', shield: 'none' }); player.pos.set(2.4, 0, 1.6); player.dashX = 0; player.dashZ = 0; player.set('dash', 0.4); __run(0.05); return player.st; })()`
         );
-        assert.equal(forest[0], 'hit');
-        assert.ok(forest[1] > 0);
+        assert.equal(forest, 'dash');
         const heat = await p.t(`(() => { launch(1); loadMap('volcano'); __run(3.2); player.hp = 40; __run(2); return player.hp; })()`);
-        assert.ok(heat < 40 && heat >= 25);
+        assert.equal(heat, 40);
         assert.deepEqual(p.errors, []);
     } finally {
         await p.close();

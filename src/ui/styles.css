@@ -2547,7 +2547,8 @@ input[type='range'] {
     color: #c8b898;
 }
 #result-overlay {
-    align-items: center;
+    align-items: flex-end;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.18) 55%, rgba(0, 0, 0, 0.05));
 }
 #result-overlay > div {
     height: auto;
@@ -2681,6 +2682,27 @@ html.finale #banner {
 }
 #start-overlay {
     overflow-y: auto;
+}
+#btn-play,
+#select-1v1,
+#select-4v4,
+#select-ffa,
+#btn-tourney,
+#btn-gear,
+#btn-online {
+    min-height: 48px;
+    transition: transform 0.12s ease, filter 0.12s ease;
+}
+#btn-play:active,
+#select-1v1:active,
+#select-4v4:active,
+#select-ffa:active,
+#btn-tourney:active {
+    transform: scale(0.97);
+    filter: brightness(1.08);
+}
+#result-overlay.won .medieval-panel {
+    box-shadow: 0 0 40px rgba(232, 197, 107, 0.35);
 }
 #start-overlay,
 #start-overlay * {
@@ -2967,6 +2989,21 @@ body {
 }
 #surge-mark.hidden {
     display: none;
+}
+#killcam-note {
+    position: fixed;
+    left: 50%;
+    bottom: 18%;
+    transform: translateX(-50%);
+    z-index: 40;
+    margin: 0;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.62);
+    color: #f3e2b0;
+    font-size: 13px;
+    font-weight: 800;
+    pointer-events: none;
 }
 #low-hp {
     background: radial-gradient(ellipse at center, transparent 45%, rgba(150, 0, 0, 0.75) 100%);
@@ -3565,6 +3602,55 @@ button:active {
 #tourney-win .medieval-panel {
     justify-items: center;
     text-align: center;
+}
+#rotate-guard {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: grid;
+    place-items: center;
+    background: rgba(12, 8, 4, 0.92);
+    color: #f6e2b0;
+    text-align: center;
+    padding: 24px;
+}
+#rotate-guard.hidden {
+    display: none;
+}
+#rotate-guard strong {
+    display: block;
+    font-size: 28px;
+    margin-bottom: 8px;
+}
+#hud,
+#start-overlay,
+#result-overlay {
+    transition: opacity 0.22s ease;
+}
+#map-load {
+    transition: opacity 0.2s ease;
+}
+@media (min-width: 1000px) and (min-height: 700px) {
+    #hud-top .medieval-panel {
+        padding: 10px 14px;
+    }
+    #joystick-zone {
+        width: 168px;
+        height: 168px;
+    }
+    #hud .combat-btn {
+        width: 88px;
+        height: 88px;
+    }
+    #start-overlay h1 {
+        font-size: 52px;
+    }
+}
+@media (min-width: 1280px) and (min-height: 900px) {
+    #hud .combat-btn {
+        width: 96px;
+        height: 96px;
+    }
 }
 #tw-champ {
     font-size: 32px;

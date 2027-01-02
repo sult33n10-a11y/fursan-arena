@@ -2,7 +2,7 @@ import { clamp } from '../core/math.js';
 import { G } from '../core/shared.js';
 import { $, store } from '../core/storage.js';
 import { zone } from './controls.js';
-import { CONTROL_DANGER, buttonHalf, crouchSpot } from './layout-spot.js';
+import { CONTROL_DANGER } from './layout-spot.js';
 import { openSettings } from './settings.js';
 
 export let CONTROLS, editing, picked, layout, isLandscape, layoutKey, DEFAULT_SPOTS, cloneSpot, DANGER, circleOf;
@@ -22,17 +22,6 @@ export function loadLayout() {
         }
     } catch (e) {
         /* تخطيط تالف: نستخدم الافتراضي */
-    }
-    // A save from before crouch has no btn-crouch. Put it in the free spot nearest dodge.
-    if (saved && saved['btn-dash'] && !saved['btn-crouch']) {
-        const half = {};
-        for (const el of CONTROLS) {
-            const px = el.getBoundingClientRect().width;
-            const s = layout[el.id]?.s || 1;
-            half[el.id] = px > 1 ? px / 2 / s : buttonHalf(el.id, innerWidth);
-        }
-        if (!half['btn-crouch']) half['btn-crouch'] = buttonHalf('btn-crouch', innerWidth);
-        layout['btn-crouch'] = crouchSpot(layout, half, { w: innerWidth, h: innerHeight });
     }
 }
 export function applyLayout() {
@@ -162,7 +151,7 @@ export function setup1() {
         'btn-thrust': { x: 0.9326, y: 0.6258, s: 1 },
         'btn-parry': { x: 0.682, y: 0.858, s: 1 },
         'btn-dash': { x: 0.792, y: 0.86, s: 1 },
-        'btn-crouch': { x: 0.902, y: 0.858, s: 1 }
+        'btn-crouch': { x: 0.9, y: 0.86, s: 1 }
     };
     cloneSpot = q => ({ x: q.x, y: q.y, s: q.s });
     // مناطق لا يُحفظ فوقها زر: أشرطة الصحة واللياقة (كل الأنماط)، المايك، ووسط الشاشة حيث يظهر سهم الخطر

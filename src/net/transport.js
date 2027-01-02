@@ -183,6 +183,10 @@ export function setup1() {
         }
         onPeerMessage(id, payload) {
             if (id === this.selfId) return;
+            if (!payload || payload.length === 0) {
+                if (this.peerMap.delete(id)) this.emit([], [], [id]);
+                return;
+            }
             let o = {};
             try {
                 const txt = dec8(payload);

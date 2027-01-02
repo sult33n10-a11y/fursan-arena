@@ -33,16 +33,20 @@ test('perfect parry windows are narrower than the old values', () => {
     assert.deepEqual([0.18, SHIELDS.small.perfect, SHIELDS.medium.perfect, SHIELDS.large.perfect], [0.18, 0.16, 0.14, 0.12]);
 });
 
-test('the stronger strike is one hit under 10 health and only adds damage', () => {
-    assert.equal(lowHp(9), true);
-    assert.equal(lowHp(10), false);
-    assert.equal(LOW_HP.damage, 1.2);
-    assert.equal(LOW_HP.stagger, undefined);
+test('the comeback strike is one hit under the low-health line and hits for double', () => {
+    assert.equal(lowHp(31), true);
+    assert.equal(lowHp(32), false);
+    assert.equal(LOW_HP.damage, 2);
+    assert.equal(LOW_HP.stagger, 0.62);
 });
 
-test('every weapon and shield is open, and old map skins are kept', () => {
-    assert.equal(unlockedWeapons().length, 10);
-    assert.deepEqual(unlockedShields(), ['none', 'small', 'medium', 'large']);
+test('a new profile starts with the short sword, and old map skins are kept', () => {
+    const fresh = emptyProfile();
+    assert.deepEqual(unlockedWeapons(fresh), ['sword']);
+    assert.deepEqual(unlockedShields(fresh), ['none']);
+    assert.equal(unlockedWeapons(fresh).length, 1);
+    assert.equal(owns(fresh, 'knight', 'plate'), true);
+    assert.equal(owns(fresh, 'knight', 'black'), false);
     const p = emptyProfile();
     p.mapWins.desert = 10;
     migrateProfile(p);

@@ -2,7 +2,7 @@ import { sfx } from '../audio/sfx.js';
 import { clamp } from '../core/math.js';
 import { G } from '../core/shared.js';
 import { $, store } from '../core/storage.js';
-import { hideResult, openMenu, startDemo, startMatch } from '../match/match.js';
+import { abandonMatch, hideResult, openMenu, startDemo, startMatch } from '../match/match.js';
 import { net } from '../net/common.js';
 import { leaveRoom } from '../net/lobby.js';
 import { backToRoom, leaveToMain } from '../net/sync.js';
@@ -61,7 +61,10 @@ export function setup1() {
             lockLandscape();
         } catch (e) {}
     });
+    $('btn-play').addEventListener('click', () => startMatch(1));
     $('select-1v1').addEventListener('click', () => startMatch(1));
+    $('select-4v4').addEventListener('click', () => startMatch(4));
+    $('select-ffa').addEventListener('click', () => startMatch(3));
     $('btn-resume').addEventListener('click', resume);
     $('menu-btn').addEventListener('click', openMenu);
     $('btn-fullscreen').addEventListener('click', () => {
@@ -75,6 +78,7 @@ export function setup1() {
     });
     $('quit-yes').addEventListener('click', () => {
         $('quit-confirm').classList.add('hidden');
+        abandonMatch('quit');
         leaveToMain();
     });
     $('btn-rematch').addEventListener('click', () => (net.forfeit ? leaveToMain() : net.live ? backToRoom() : startMatch(G.mode)));

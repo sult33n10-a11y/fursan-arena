@@ -1,211 +1,161 @@
-// Original weapon and shield shapes built from primitives. Grip at the origin, blade or head along +y.
-import { GEO, brass, darkSteel, leather, steel } from './knight-assets.js';
-import { woodTex } from './textures.js';
+import { brass, leather, steel } from './knight-assets.js';
 
-export let wood;
-const cache = new Map();
-const geo = (key, make) => cache.get(key) || cache.set(key, make()).get(key);
+const B = () => globalThis.BABYLON;
 
-const flat = (key, points, depth = 0.016) =>
-    geo(key, () => {
-        const s = new THREE.Shape();
-        points.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
-        s.closePath();
-        return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
-    });
-const rod = (key, radius, from, to) => geo(key, () => new THREE.CylinderGeometry(radius, radius, to - from, 8).translate(0, (from + to) / 2, 0));
+export const MODELS = {};
 
-// `reach` is the far end of the swing trail; `grip` is how far below the main hand the second hand goes
-export const MODELS = {
-    longsword: { reach: 1.1, grip: 0.13 },
-    sword: { reach: 0.88, grip: 0.13 },
-    falchion: { reach: 0.9, grip: 0.13 },
-    axe: { reach: 1.05, grip: 0.24 },
-    spear: { reach: 1.55, grip: 0.34 },
-    mace: { reach: 0.82, grip: 0.13 },
-    dagger: { reach: 0.55, grip: 0.1 },
-    maul: { reach: 1.05, grip: 0.26 },
-    greatsword: { reach: 1.38, grip: 0.16 },
-    halberd: { reach: 1.5, grip: 0.34 }
-};
-
-export function buildWeapon(id, group, bladeMat) {
-    const add = (g, m, x = 0, y = 0) => {
-        const mesh = new THREE.Mesh(g, m);
-        mesh.position.set(x, y, 0);
-        mesh.castShadow = true;
-        group.add(mesh);
-        return mesh;
-    };
-    const handle = (from, to, pommel = true) => {
-        add(rod(id + 'haft', 0.024, from, to), leather);
-        if (pommel) add(rod(id + 'cap', 0.034, from - 0.05, from), bladeMat);
-    };
-    const sword = (length, width) => {
-        add(GEO.blade, bladeMat).scale.set(width, length, 1);
-        add(GEO.fuller, bladeMat).scale.set(1, length, 1);
-        add(GEO.guard, bladeMat).scale.set(width, 1, 1);
-        add(GEO.grip, leather);
-        add(GEO.pommel, bladeMat);
-    };
-    if (id === 'longsword') sword(1, 1);
-    else if (id === 'sword') sword(0.74, 1.05);
-    else if (id === 'greatsword') sword(1.26, 1.3);
-    else if (id === 'dagger') sword(0.42, 0.85);
-    else if (id === 'falchion') {
-        add(
-            flat('falchion', [
-                [-0.035, 0.09],
-                [0.04, 0.09],
-                [0.06, 0.55],
-                [0.12, 0.82],
-                [0.02, 1.0],
-                [-0.035, 0.7]
-            ]),
-            bladeMat
-        );
-        add(GEO.guard, brass).scale.set(0.6, 1, 1);
-        add(GEO.grip, leather);
-        add(GEO.pommel, brass);
-    } else if (id === 'axe') {
-        handle(-0.3, 1.0);
-        add(
-            flat(
-                'axe',
-                [
-                    [0, 0.72],
-                    [0.24, 0.62],
-                    [0.3, 0.86],
-                    [0.24, 1.08],
-                    [0, 0.96]
-                ],
-                0.03
-            ),
-            bladeMat
-        );
-        add(rod('axeband', 0.038, 0.72, 0.96), darkSteel);
-    } else if (id === 'mace') {
-        handle(-0.2, 0.62);
-        add(
-            geo('macehead', () => new THREE.SphereGeometry(0.085, 10, 8)),
-            darkSteel,
-            0,
-            0.72
-        );
-        const flange = flat(
-            'flange',
-            [
-                [0, -0.11],
-                [0.14, 0],
-                [0, 0.11]
-            ],
-            0.022
-        );
-        for (let i = 0; i < 6; i++) add(flange, bladeMat, 0, 0.72).rotation.y = (i * Math.PI) / 3;
-    } else if (id === 'maul') {
-        handle(-0.34, 0.98);
-        add(
-            geo('maulhead', () => new THREE.BoxGeometry(0.26, 0.17, 0.15)),
-            darkSteel,
-            0.02,
-            0.98
-        );
-        add(
-            geo('maulspike', () => new THREE.ConeGeometry(0.055, 0.2, 8).rotateZ(Math.PI / 2)),
-            bladeMat,
-            -0.2,
-            0.98
-        );
-    } else {
-        // spear and halberd
-        handle(-0.6, 1.28);
-        add(
-            flat(id === 'spear' ? 'speartip' : 'halberdtip', [
-                [-0.02, 1.26],
-                [-0.07, 1.36],
-                [0, 1.62],
-                [0.07, 1.36],
-                [0.02, 1.26]
-            ]),
-            bladeMat
-        );
-        if (id === 'halberd') {
-            add(
-                flat(
-                    'halberdblade',
-                    [
-                        [0, 0.98],
-                        [0.22, 0.9],
-                        [0.25, 1.2],
-                        [0, 1.24]
-                    ],
-                    0.024
-                ),
-                bladeMat
-            );
-            add(
-                flat('halberdhook', [
-                    [0, 1.04],
-                    [-0.18, 1.0],
-                    [-0.06, 1.14],
-                    [0, 1.18]
-                ]),
-                steel
-            );
-        }
-    }
+function metal(color) {
+    const m = steel.clone('blade');
+    if (color) m.albedoColor = new (B().Color3)(((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255);
+    m.metallic = 0.92;
+    m.roughness = 0.28;
+    return m;
 }
 
-export function buildShield(id, cloth) {
-    wood ||= new THREE.MeshStandardMaterial({ color: 0x4a3422, map: woodTex.map, normalMap: woodTex.normalMap, roughness: 0.84, metalness: 0.03 });
-    const group = new THREE.Group();
-    const add = (g, m, z = 0) => {
-        const mesh = new THREE.Mesh(g, m);
-        mesh.position.z = z;
-        mesh.castShadow = true;
-        group.add(mesh);
-        return mesh;
-    };
-    if (id === 'small') {
-        add(
-            geo('small', () => new THREE.CylinderGeometry(0.21, 0.21, 0.045, 20).rotateX(Math.PI / 2)),
-            wood
-        );
-        add(
-            geo('smallrim', () => new THREE.TorusGeometry(0.21, 0.022, 8, 28)),
-            steel
-        );
-        add(
-            geo('boss', () => new THREE.SphereGeometry(0.06, 10, 8).scale(1, 1, 0.6)),
-            brass,
-            0.035
-        );
-    } else {
-        const large = id === 'large';
-        const outline = large
-            ? [
-                  [-0.25, -0.46],
-                  [0.25, -0.46],
-                  [0.27, 0.34],
-                  [0, 0.4],
-                  [-0.27, 0.34]
-              ]
-            : [
-                  [0, -0.42],
-                  [0.2, -0.14],
-                  [0.23, 0.14],
-                  [0.14, 0.3],
-                  [-0.14, 0.3],
-                  [-0.23, 0.14],
-                  [-0.2, -0.14]
-              ];
-        add(flat(id + 'rim', outline, 0.03), steel);
-        add(flat(id + 'face', outline, 0.03), cloth, 0.012).scale.set(0.88, 0.9, 1);
-        add(
-            geo('boss', () => new THREE.SphereGeometry(0.06, 10, 8).scale(1, 1, 0.6)),
-            brass,
-            0.035
-        );
+function add(parent, mesh, y = 0) {
+    mesh.parent = parent;
+    mesh.position.y = y;
+    mesh.material = mesh.material || metal();
+    return mesh;
+}
+
+function gripOf(parent, scene, height) {
+    const grip = B().MeshBuilder.CreateCylinder('grip', { height, diameter: 0.034 }, scene);
+    grip.material = leather;
+    grip.parent = parent;
+}
+
+function guardOf(parent, scene, width) {
+    const guard = B().MeshBuilder.CreateBox('guard', { width, height: 0.028, depth: 0.04 }, scene);
+    guard.material = brass;
+    guard.parent = parent;
+    guard.position.y = 0.13;
+}
+
+function shaft(parent, scene, height, y, diameter = 0.035) {
+    const haft = B().MeshBuilder.CreateCylinder('shaft', { height, diameter }, scene);
+    haft.material = leather;
+    add(parent, haft, y);
+    return haft;
+}
+
+function tip(parent, scene, y, width = 0.05) {
+    const point = B().MeshBuilder.CreateCylinder('tip', { height: 0.22, diameterTop: 0.002, diameterBottom: width }, scene);
+    point.material = metal();
+    add(parent, point, y);
+    return point;
+}
+
+function straight(parent, scene, len, width) {
+    const blade = B().MeshBuilder.CreateBox('blade', { width, height: len, depth: 0.012 }, scene);
+    blade.material = metal();
+    add(parent, blade, 0.16 + len / 2);
+    tip(parent, scene, 0.16 + len + 0.04, width);
+}
+
+// A curved edge built from short segments, used by the shamshir, khopesh and glaive.
+function curve(parent, scene, len, width, bend) {
+    const steps = 5;
+    for (let i = 0; i < steps; i++) {
+        const piece = B().MeshBuilder.CreateBox('curve', { width: width * (1 - i * 0.08), height: len / steps, depth: 0.012 }, scene);
+        piece.material = metal();
+        piece.parent = parent;
+        piece.position.y = 0.18 + (i + 0.5) * (len / steps);
+        piece.position.x = Math.sin((i / steps) * bend) * 0.16;
+        piece.rotation.z = -(i / steps) * bend;
     }
-    return group;
+    tip(parent, scene, 0.2 + len, width * 0.7);
+}
+
+export function buildWeapon(kind, parent) {
+    const scene = parent.getScene();
+    const bladeMat = metal();
+    gripOf(parent, scene, kind === 'dagger' || kind === 'rapier' ? 0.14 : 0.24);
+    const pole = kind === 'spear' || kind === 'halberd' || kind === 'glaive' || kind === 'javelin';
+    guardOf(parent, scene, pole ? 0.08 : kind === 'rapier' ? 0.16 : 0.26);
+
+    if (pole) {
+        const tall = kind === 'javelin' ? 1.05 : kind === 'glaive' ? 1.42 : 1.35;
+        shaft(parent, scene, tall, tall / 2 + 0.05);
+        if (kind === 'glaive') {
+            const head = B().MeshBuilder.CreateBox('glaive', { width: 0.08, height: 0.42, depth: 0.016 }, scene);
+            head.material = bladeMat;
+            add(parent, head, tall + 0.12);
+            head.rotation.z = -0.45;
+            head.position.x = 0.08;
+        } else {
+            tip(parent, scene, tall + 0.16, 0.05);
+        }
+        if (kind === 'halberd') {
+            const axe = B().MeshBuilder.CreateBox('axehead', { width: 0.28, height: 0.16, depth: 0.03 }, scene);
+            axe.material = bladeMat;
+            add(parent, axe, tall - 0.08);
+            axe.position.x = 0.12;
+        }
+        return parent;
+    }
+    if (kind === 'axe' || kind === 'warpick') {
+        shaft(parent, scene, 0.95, 0.5, 0.038);
+        if (kind === 'warpick') {
+            const pick = B().MeshBuilder.CreateCylinder('pick', { height: 0.34, diameterTop: 0.004, diameterBottom: 0.045 }, scene);
+            pick.material = bladeMat;
+            pick.parent = parent;
+            pick.position.set(0.14, 0.92, 0);
+            pick.rotation.z = Math.PI / 2;
+        } else {
+            const head = B().MeshBuilder.CreateBox('axehead', { width: 0.32, height: 0.2, depth: 0.04 }, scene);
+            head.material = bladeMat;
+            add(parent, head, 0.92);
+            head.position.x = 0.1;
+        }
+        return parent;
+    }
+    if (kind === 'mace' || kind === 'maul' || kind === 'flail') {
+        const tall = kind === 'maul' ? 1.05 : kind === 'flail' ? 0.62 : 0.72;
+        shaft(parent, scene, tall, tall / 2 + 0.04, 0.04);
+        if (kind === 'flail') {
+            for (let i = 0; i < 3; i++) {
+                const link = B().MeshBuilder.CreateTorus('link', { diameter: 0.05, thickness: 0.012 }, scene);
+                link.material = brass;
+                add(parent, link, 0.7 + i * 0.06);
+            }
+        }
+        const head = B().MeshBuilder.CreateSphere('head', { diameter: kind === 'maul' ? 0.28 : kind === 'flail' ? 0.14 : 0.16, segments: 8 }, scene);
+        head.material = bladeMat;
+        add(parent, head, kind === 'maul' ? 1.08 : kind === 'flail' ? 0.96 : 0.78);
+        return parent;
+    }
+    if (kind === 'shamshir') {
+        curve(parent, scene, 0.74, 0.055, 0.9);
+        return parent;
+    }
+    if (kind === 'khopesh') {
+        curve(parent, scene, 0.62, 0.06, 1.35);
+        return parent;
+    }
+    if (kind === 'rapier') {
+        straight(parent, scene, 0.86, 0.022);
+        return parent;
+    }
+    const len =
+        kind === 'dagger' ? 0.32 : kind === 'zweihander' ? 1.18 : kind === 'greatsword' ? 0.98 : kind === 'longsword' ? 0.82 : kind === 'falchion' ? 0.7 : 0.64;
+    const width = kind === 'falchion' ? 0.07 : kind === 'zweihander' ? 0.078 : kind === 'greatsword' ? 0.07 : 0.048;
+    straight(parent, scene, len, width);
+    return parent;
+}
+
+export function buildShield(kind) {
+    const scene = globalThis.BABYLON.EngineStore.LastCreatedScene;
+    const size = kind === 'tower' ? 0.86 : kind === 'large' ? 0.7 : kind === 'medium' ? 0.52 : kind === 'buckler' ? 0.28 : 0.36;
+    const shield = B().MeshBuilder.CreateCylinder('shield', { height: kind === 'tower' ? 0.07 : 0.05, diameter: size, tessellation: 18 }, scene);
+    shield.rotation.x = Math.PI / 2;
+    if (kind === 'tower') shield.scaling.y = 1.35;
+    const m = steel.clone('shield');
+    m.metallic = 0.7;
+    m.roughness = 0.4;
+    shield.material = m;
+    const rim = B().MeshBuilder.CreateTorus('rim', { diameter: size, thickness: 0.03 }, scene);
+    rim.parent = shield;
+    rim.material = brass;
+    return shield;
 }

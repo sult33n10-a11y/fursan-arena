@@ -7,7 +7,7 @@ export let isFFA, capOf, WINS, shake;
 
 export function setup1() {
     isFFA = () => G.mode === 3;
-    capOf = m => (m === 3 ? FFA_N : m * 2);
+    capOf = m => (m === 3 ? FFA_N : m === 4 ? 8 : m * 2);
 }
 
 export function setup2() {
@@ -40,7 +40,9 @@ export function setup2() {
     WINS = 2;
     // يتبع إعداد «اهتزاز الشاشة»، وأصله يحترم تقليل الحركة في النظام
     G.shakeOn = store.get('shake', matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1') === '1';
-    G.bloodOn = store.get('blood', '1') !== '0';
+    G.bloodLevel = store.get('blood', '1') === '0' ? 'off' : store.get('blood', '1') === 'low' ? 'low' : 'full';
+    G.bloodOn = G.bloodLevel !== 'off';
+    G.hapticsOn = store.get('haptics', '1') !== '0';
     shake = n => {
         if (G.shakeOn) G.shakeAmt = Math.max(G.shakeAmt, n);
     };

@@ -8,8 +8,9 @@ import { localProfile } from '../net/profile.js';
 import { applyLook, applyRankPieces } from '../scene/looks.js';
 import { mastery } from '../data/progression.js';
 import { MAP_IDS, mapId } from '../data/maps.js';
-import { cleanLookPacket } from '../data/cosmetics.js';
+import { KNIGHTS, METALS, PLUMES, cleanLookPacket, knightById } from '../data/cosmetics.js';
 import { loadMap } from '../scene/arena.js';
+import { preloadSkin } from '../scene/knight-view.js';
 
 export function mine() {
     const p = localProfile();
@@ -26,22 +27,39 @@ function roomMap() {
     }
     return randomMap;
 }
-// Sets the map and its effects for the match about to start: the host's choice online, ours otherwise.
+// Sets the map for the match about to start: the host's choice online, ours otherwise.
+// Older rooms may still send fx. It is ignored: maps no longer change combat.
 export function chooseMap() {
-    let id = mapId(store.get('map', 'arena')),
-        effects = store.get('effects', '1') === '1';
+    let id = mapId(store.get('map', 'arena'));
     if (net.live) {
         const host = net.host ? null : peerById(net.roster?.h)?.presence;
         id = mapId(host ? host.mp : roomMap());
-        effects = net.random || (host ? host.fx !== 0 : effects);
         store.set('last-map', id);
         randomMap = '';
     }
     G.map = G.training ? 'arena' : id;
-    G.effects = effects;
+    G.effects = false;
     loadMap(G.map);
 }
-const pack = l => [l.weapon, l.shield, l.skin, l.cloth, l.cloth2, l.metal, l.rank || 1];
+const pack = l => [l.weapon, l.shield, l.skin, l.cloth, l.cloth2, l.metal, l.rank || 1, l.knight || 'plate', l.plume || 'crimson'];
+const pick = list => list[Math.floor(Math.random() * list.length)];
+function botLook(f) {
+    if (!f.botLook) {
+        const metals = METALS.filter(m => m.price !== null);
+        f.botLook = {
+            weapon: 'longsword',
+            shield: 'none',
+            skin: 'guard',
+            cloth: null,
+            cloth2: null,
+            metal: pick(metals).id,
+            rank: 1,
+            knight: pick(KNIGHTS).id,
+            plume: pick(PLUMES).id
+        };
+    }
+    return f.botLook;
+}
 const unpack = a => cleanLookPacket(a);
 
 export function announce() {
@@ -50,7 +68,7 @@ export function announce() {
             lo: pack(mine()),
             eq: store.get('equal', '0') === '1' ? 1 : 0,
             mp: roomMap(),
-            fx: store.get('effects', '1') === '1' ? 1 : 0
+            fx: 0
         });
 }
 // equal gear is chosen by the host of the room
@@ -68,7 +86,10 @@ export function syncLoadouts() {
         let chosen = null;
         if (f === G.player) chosen = mine();
         else if (net.live) chosen = unpack(peerById(net.roster?.slots[f.id])?.presence.lo);
+        else chosen = botLook(f);
         if (!G.training) f.setLoadout(equal ? DEFAULT_LOADOUT : chosen || DEFAULT_LOADOUT);
+        const skin = knightById(chosen?.knight || 'plate').file + (G.quality === 0 ? '-lod' : '');
+        preloadSkin(skin);
         applyLook(f, chosen, { ffa: G.mode === 3, clearTeams, opponent: f.team !== G.player.team });
         const hide = clearTeams && f.team !== G.player.team;
         applyRankPieces(f, hide ? 0 : chosen?.rank || 0);

@@ -1,6 +1,6 @@
 # Architecture
 
-Static files, ES modules, no build step. Three.js r128 is a classic script (`three.min.js`).
+Static files, ES modules, no build step. Babylon.js 9.40.0 and its glTF loader are classic scripts (`babylon.js`, `babylonjs.loaders.min.js`).
 
 | Folder | What is in it |
 |---|---|

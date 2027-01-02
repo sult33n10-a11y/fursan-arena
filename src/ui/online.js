@@ -15,6 +15,12 @@ export function showNet() {
     $('net-create').disabled = $('net-join').disabled = $('net-code-btn').disabled = $('net-random-btn').disabled = !net.api;
     $('net-title').textContent = ready ? 'غرفة ' + net.code : 'العب مع أصدقائك';
     if (!ready) return;
+    const cap = capOf(r.mode),
+        n = r.order.length;
+    if (r.live) $('net-wait').textContent = 'المباراة جارية. ستدخل المباراة القادمة.';
+    else if (net.lobbyLeft > 0) $('net-wait').textContent = `اللاعبون: ${n}/${cap} — تبدأ خلال ${Math.ceil(net.lobbyLeft)} ث`;
+    else if (net.random) $('net-wait').textContent = `اللاعبون: ${n}/${cap}`;
+    else $('net-wait').textContent = net.host ? 'اضغط ابدأ المباراة. بانتظار اللاعبين.' : `بانتظار ${peerName(r.h)} ليبدأ المباراة.`;
     const view = JSON.stringify([r, net.me, r.order.map(peerName)]);
     if (view === netView) return;
     netView = view;
@@ -30,17 +36,15 @@ export function showNet() {
     $('net-ffa').classList.toggle('hidden', !ffa);
     document.querySelector('#net-room > .teams').classList.toggle('hidden', ffa);
     if (ffa) $('net-ffa-slots').replaceChildren(...[0, 1, 2, 3, 4, 5].map(cell));
-    else {
+    else if (r.mode === 4) {
+        $('net-a').replaceChildren(...[0, 2, 4, 6].map(cell));
+        $('net-b').replaceChildren(...[1, 3, 5, 7].map(cell));
+    } else {
         $('net-a').replaceChildren(...[0, 2].filter(i => i < r.mode * 2).map(cell));
         $('net-b').replaceChildren(...[1, 3].filter(i => i < r.mode * 2).map(cell));
     }
-    $('net-start').classList.toggle('hidden', !net.host || net.random);
+    $('net-start').classList.toggle('hidden', !net.host);
     $('net-start').disabled = r.live || r.order.length < 2;
-    const cap = capOf(r.mode),
-        n = r.order.length;
-    if (r.live) $('net-wait').textContent = 'المباراة جارية. ستدخل المباراة القادمة.';
-    else if (net.random) $('net-wait').textContent = `اللاعبون: ${n}/${cap}${net.host && r.mode === 3 && n >= 2 ? ' — تبدأ قريباً' : ''}`;
-    else $('net-wait').textContent = net.host ? 'اضغط ابدأ المباراة. بانتظار اللاعبين.' : `بانتظار ${peerName(r.h)} ليبدأ المباراة.`;
 }
 
 export function setup1() {

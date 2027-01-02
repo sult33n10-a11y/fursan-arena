@@ -1,9 +1,17 @@
+import { MeshoptDecoder } from '../assets/knights/meshopt_decoder.mjs';
 import { pollGamepad } from './ui/gamepad.js';
+
+await MeshoptDecoder.ready;
+MeshoptDecoder.useWorkers?.(0);
+globalThis.MeshoptDecoder = MeshoptDecoder;
+if (globalThis.BABYLON?.MeshoptCompression?.Configuration) {
+    globalThis.BABYLON.MeshoptCompression.Configuration.decoder.url = 'assets/knights/meshopt_decoder.js';
+}
 // Startup order and the game loop.
 import { G } from './core/shared.js';
 import { startDemo } from './match/match.js';
 import { step } from './match/step.js';
-import { applyQuality, autoQuality } from './scene/quality.js';
+import { applyQuality, autoQuality, tickResolution } from './scene/quality.js';
 import { camera, renderer, scene } from './scene/renderer.js';
 import * as sceneRenderer from './scene/renderer.js';
 import * as sceneTextures from './scene/textures.js';
@@ -47,30 +55,40 @@ import * as uiProfile from './ui/profile.js';
 import * as uiMaps from './ui/map-pick.js';
 import * as uiApp from './ui/app.js';
 import { setupTourney } from './match/tourney.js';
+import { skipKillCam } from './match/replay.js';
 import * as sceneKnightView from './scene/knight-view.js';
 import * as scenePresent from './scene/present.js';
 
-export let last, frames, fpsT, slowFor;
+export let last, frames, fpsT, slowFor, simAcc;
+
+const STEP = 1 / 60;
 
 export function loop(now) {
     requestAnimationFrame(loop);
     pollGamepad();
-    const real = (now - last) / 1000;
+    const real = Math.min((now - last) / 1000, 0.1);
     last = now;
     if (!G.paused) {
-        const n = Math.ceil(Math.min(real, 0.25) / 0.034);
-        for (let i = 0; i < n; i++) step(Math.min(real, 0.25) / n);
+        // Fixed 60 Hz steps keep combat timing steady when a frame runs long.
+        simAcc = Math.min((simAcc || 0) + real, STEP * 3);
+        let steps = 0;
+        while (simAcc >= STEP && steps < 3) {
+            step(STEP);
+            simAcc -= STEP;
+            steps++;
+        }
     }
     if (G.preview) G.preview.tick();
     renderer.render(G.preview?.scene || scene, G.preview?.camera || camera);
+    tickResolution(real);
     frames++;
     fpsT += real;
     if (fpsT >= 1) {
         const fps = Math.round(frames / fpsT);
         frames = fpsT = 0;
         // خفض تلقائي للجودة إذا بقي الأداء منخفضاً
-        slowFor = fps < 38 && !document.hidden ? slowFor + 1 : 0;
-        if (autoQuality && slowFor >= 3 && G.quality > 0) {
+        slowFor = fps < 46 && !document.hidden ? slowFor + 1 : 0;
+        if (autoQuality && slowFor >= 2 && G.quality > 0) {
             G.quality--;
             slowFor = 0;
             applyQuality();
@@ -78,11 +96,13 @@ export function loop(now) {
     }
 }
 
+addEventListener('pointerdown', () => skipKillCam());
 function start() {
     last = performance.now();
     frames = 0;
     fpsT = 0;
     slowFor = 0;
+    simAcc = 0;
     startDemo();
     applyQuality();
     /*TEST*/

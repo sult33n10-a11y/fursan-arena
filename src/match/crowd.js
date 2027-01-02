@@ -30,9 +30,9 @@ export function crowdHeat(hp) {
 }
 
 function pulse(scale) {
-    const mesh = world?.children.find(o => o.userData?.crowd);
+    const mesh = world?.metadata?.crowd;
     if (!mesh) return;
-    mesh.scale.setScalar(scale);
+    mesh.scaling.setAll(scale);
     clearTimeout(pulse.t);
-    pulse.t = setTimeout(() => mesh.scale.setScalar(1), 280);
+    pulse.t = setTimeout(() => mesh.scaling.setAll(1), 280);
 }

@@ -8,7 +8,7 @@ test.before(async () => (srv = await startServer()));
 test.after(() => srv.close());
 
 // an upper bound: every visible mesh counted once, as if nothing were outside the camera
-const COUNT = `(() => { let calls = 0, tris = 0; scene.traverseVisible(o => { if (!o.isMesh && !o.isPoints) return; const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; calls++; if (o.isMesh) tris += n * (o.isInstancedMesh ? o.count : 1); }); return { calls, tris: Math.round(tris), geometries: renderer.info.memory.geometries }; })()`;
+const COUNT = `(() => { const meshes = scene.meshes.filter(m => m.isEnabled() && m.getTotalVertices() > 0); return { calls: meshes.length, tris: meshes.reduce((n, m) => n + m.getTotalIndices() / 3, 0), geometries: meshes.length, draws: renderer.info.render.calls }; })()`;
 
 test('all five maps play a six-knight match', { timeout: 400000 }, async () => {
     const p = await openPlayer(srv);

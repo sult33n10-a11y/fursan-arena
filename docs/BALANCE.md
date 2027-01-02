@@ -22,6 +22,12 @@ Targets: seconds until an idle player falls, and the win rate of an average scri
 
 Reason: the old values were far from the targets (easy 11 s, hard 0% wins).
 
+## Light and heavy strikes
+
+A tap is light. Holding the same attack button for `TUNE.strike.hold` (0.30 s) makes it heavy. Light is faster and cheaper. Heavy winds up longer, hits harder, costs more stamina, and counts as a strong hit for shield break and helmet knock-off. The timed counters stay the same: side is ducked, thrust is blocked, overhead is dodged.
+
+Damage stacks in this order: weapon and signature first, then the light or heavy multiplier, then riposte, then the one low-HP strike. A heavy low-HP signature strike is therefore heavy × 2, not a separate third bonus.
+
 ## Weapons (`node tests/balance/weapons.mjs 200`)
 
 Per-hit damage follows weapon weight. The dagger is the lowest on every strike, one-handed weapons sit below the longsword, and the heavy two-handers hit hardest. Strike flavour stays: the spear thrust is strong, the maul thrust is weak.
@@ -117,7 +123,7 @@ A normal parry lets about 10% of the damage through, and weaker cover leaks a li
 | medium | 0.25 | 0.14 |
 | large | 0.20 | 0.12 |
 
-Low health (`src/data/tune.js`): below 10 HP, one strike per bout deals × 1.2 damage. No extra stagger and no narrower parry window.
+Low health (`src/data/tune.js`): below 32 HP, one strike per bout deals × 2 damage and staggers. The correct timed counter still avoids it.
 
 ## Maps
-Obstacle symmetry and clear spawn points are unit tests. The 400-duel spawn-side comparison was not run.
+Maps are visual only. Walking, damage, and knockdowns are the same on every map. Obstacle symmetry and clear spawn points are unit tests.

@@ -22,7 +22,7 @@ function edit(fn) {
 }
 export const view = () => publicProfile(localProfile());
 export const history = () => localProfile().history;
-export const chooseLoadout = l => edit(p => setLoadout(p, l));
+export const chooseLoadout = (l, trial = false) => edit(p => setLoadout(p, l, trial));
 export const chooseLook = l => edit(p => setLook(p, l));
 export const purchase = (kind, id) => edit(p => buy(p, kind, id));
 export const saveSet = (i, set) => edit(p => (p.sets[i] = set));

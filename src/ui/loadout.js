@@ -2,15 +2,16 @@
 import { Knight } from '../combat/knight.js';
 import { G } from '../core/shared.js';
 import { $, store } from '../core/storage.js';
-import { CLOTHS, METALS, SKINS, owns, priceOf } from '../data/cosmetics.js';
+import { CLOTHS, KNIGHTS, METALS, PLUMES, SKINS, owns, priceOf } from '../data/cosmetics.js';
 import { mastery } from '../data/progression.js';
-import { RANKS, rankNeeding, unlockedShields, unlockedWeapons } from '../data/ranks.js';
+import { unlockedShields, unlockedWeapons } from '../data/ranks.js';
 import { SHIELDS, WEAPONS, guardOf, rawDamage, strikeStats } from '../data/weapons.js';
+import { TUNE } from '../data/tune.js';
 import { announce, mine } from '../match/loadout.js';
 import { chooseLoadout, chooseLook, localProfile, purchase, saveSet } from '../net/profile.js';
 import { api, enabled, hasAccount } from '../net/server/client.js';
 import { applyLook } from '../scene/looks.js';
-import { scene } from '../scene/renderer.js';
+import { camera, scene } from '../scene/renderer.js';
 
 let view = null,
     trial = null; // a look being tried before buying
@@ -25,8 +26,8 @@ function chip(text, { pressed, locked, run }) {
 }
 const say = t => ($('gear-msg').textContent = t || '');
 function lockText(kind, id) {
-    const rank = rankNeeding(kind, id);
-    return `يُفتح برتبة «${RANKS[rank - 1]?.name}» (أنت «${RANKS[localProfile().rank - 1].name}»)`;
+    const price = priceOf(kind, id);
+    return price ? `يُشترى بـ ${price} ذهب` : 'مقفل';
 }
 function bars(loadout) {
     const s = strikeStats(loadout, 'right'),
@@ -65,7 +66,7 @@ function tryOrBuy(kind, id, key) {
     const p = localProfile();
     if (owns(p, kind, id)) {
         trial = null;
-        chooseLook(key === 'skin' ? { skin: id, cloth: null } : { ...p.look, [key]: id });
+        chooseLook(key === 'skin' ? { ...p.look, skin: id, cloth: null } : { ...p.look, [key]: id });
         sync();
         return draw();
     }
@@ -84,22 +85,22 @@ function draw() {
     $('gear-gold').textContent = `الذهب: ${p.gold}`;
     $('gear-weapons').replaceChildren(
         ...Object.entries(WEAPONS).map(([id, w]) => {
-            const locked = !unlockedWeapons().includes(id);
+            const locked = !unlockedWeapons(p).includes(id);
             return chip(`${w.name}${locked ? ' 🔒' : ' · ' + mastery(p, id)}`, {
                 pressed: now.weapon === id,
                 locked,
-                run: () => (locked ? say(lockText('weapons', id)) : (chooseLoadout({ ...now, weapon: id }), sync(), draw()))
+                run: () => (locked ? tryOrBuy('weapon', id, 'weapon') : (chooseLoadout({ ...now, weapon: id }), sync(), draw()))
             });
         })
     );
     const twoHands = WEAPONS[now.weapon].hands === 2;
     $('gear-shields').replaceChildren(
         ...['none', ...Object.keys(SHIELDS)].map(id => {
-            const locked = id !== 'none' && !unlockedShields().includes(id);
+            const locked = id !== 'none' && !unlockedShields(p).includes(id);
             const b = chip((id === 'none' ? 'بلا درع' : SHIELDS[id].name) + (locked ? ' 🔒' : ''), {
                 pressed: now.shield === id,
                 locked,
-                run: () => (locked ? say(lockText('shields', id)) : (chooseLoadout({ ...now, shield: id }), sync(), draw()))
+                run: () => (locked ? tryOrBuy('shield', id, 'shield') : (chooseLoadout({ ...now, shield: id }), sync(), draw()))
             });
             b.disabled = twoHands && id !== 'none';
             return b;
@@ -108,6 +109,32 @@ function draw() {
     $('gear-two').classList.toggle('hidden', !twoHands);
     bars(now);
     $('gear-trait').textContent = WEAPONS[now.weapon].trait || '';
+    $('gear-knights').replaceChildren(
+        ...KNIGHTS.map(k =>
+            chip(k.name + (owns(p, 'knight', k.id) ? '' : ' 🔒'), {
+                pressed: (look.knight || 'plate') === k.id,
+                locked: !owns(p, 'knight', k.id),
+                run: () => tryOrBuy('knight', k.id, 'knight')
+            })
+        )
+    );
+    $('gear-plumes').replaceChildren(
+        ...PLUMES.map(c => {
+            const b = chip('', {
+                pressed: (look.plume || 'crimson') === c.id,
+                run: () => {
+                    trial = null;
+                    chooseLook({ ...p.look, plume: c.id });
+                    sync();
+                    draw();
+                }
+            });
+            b.className = 'swatch';
+            b.style.background = '#' + c.color.toString(16).padStart(6, '0');
+            b.setAttribute('aria-label', c.name);
+            return b;
+        })
+    );
     $('gear-skins').replaceChildren(
         ...SKINS.map(s =>
             chip(s.name + (owns(p, 'skin', s.id) ? '' : ' 🔒'), {
@@ -131,6 +158,19 @@ function draw() {
                 return b;
             })
         );
+    $('gear-celebrations').replaceChildren(
+        ...TUNE.celebrations.map(c =>
+            chip(c.name, {
+                pressed: (p.celebration || 'cheer') === c.id,
+                run: () => {
+                    const next = localProfile();
+                    next.celebration = c.id;
+                    store.set('profile', JSON.stringify(next));
+                    draw();
+                }
+            })
+        )
+    );
     $('gear-sets').replaceChildren(
         ...[0, 1, 2].flatMap(i => {
             const set = p.sets[i];
@@ -167,21 +207,49 @@ function randomize() {
         skin: any(SKINS.filter(s => owns(p, 'skin', s.id))).id,
         cloth: any(CLOTHS.filter(c => owns(p, 'cloth', c.id))).id,
         cloth2: any(CLOTHS.filter(c => owns(p, 'cloth', c.id))).id,
-        metal: any(METALS.filter(c => owns(p, 'metal', c.id))).id
+        metal: any(METALS.filter(c => owns(p, 'metal', c.id))).id,
+        knight: any(KNIGHTS).id,
+        plume: any(PLUMES).id
     });
     trial = null;
     sync();
     draw();
 }
+const PREVIEW_HIDE = /Shield|Wood_Shaft|Cape/;
+
+function previewMeshes(knight) {
+    const nodes = [];
+    if (knight.root) nodes.push(knight.root, ...(knight.root.getChildMeshes?.(false) || []));
+    if (knight.model) nodes.push(knight.model, ...(knight.model.getChildMeshes?.(false) || []));
+    for (const mesh of knight.helmPieces || []) nodes.push(mesh);
+    if (knight.tabard) nodes.push(knight.tabard);
+    return nodes;
+}
+
+// Cached skins finish loading before the arena is hidden, so the preview has to
+// turn the knight meshes back on. The demo keeps animating and must stay hidden.
+function showPreviewKnight(knight) {
+    if (knight.root) knight.root.setEnabled(true);
+    if (knight.model) knight.model.setEnabled(true);
+    const keep = new Set(previewMeshes(knight));
+    for (const mesh of scene.meshes) {
+        if (keep.has(mesh)) {
+            const key = (mesh.name || '') + (mesh.material?.name || '');
+            mesh.setEnabled(!PREVIEW_HIDE.test(key));
+        } else if (mesh.isEnabled()) mesh.setEnabled(false);
+    }
+}
+
 // Drawn by the game's own renderer (a second WebGL context can take the first one down on phones).
 function openPreview() {
-    const stage = new THREE.Scene(),
-        camera = new THREE.PerspectiveCamera(35, 1, 0.1, 20),
-        knight = new Knight('blue', 0, ''),
+    const knight = new Knight('blue', 0, ''),
         area = $('gear-preview');
-    stage.background = new THREE.Color(0x14100b);
-    stage.environment = scene.environment;
-    stage.add(new THREE.HemisphereLight(0xffffff, 0x554433, 1.1), knight.root);
+    const hidden = [];
+    for (const mesh of scene.meshes) {
+        if (!mesh.isEnabled()) continue;
+        mesh.setEnabled(false);
+        hidden.push(mesh);
+    }
     let angle = 0.3,
         last = null;
     area.onpointerdown = e => (last = e.clientX);
@@ -191,18 +259,18 @@ function openPreview() {
         last = e.clientX;
     };
     area.onpointerup = area.onpointercancel = () => (last = null);
-    view = { knight };
+    view = { knight, hidden, fog: scene.fog };
+    scene.fog = null;
     G.preview = {
-        scene: stage,
+        scene,
         camera,
         tick() {
             knight.reset(0, 0, angle);
             knight.pos.y = 0;
             knight.animate(0.016);
-            // the knight stands in the middle of the free area beside (or above) the panel
+            showPreviewKnight(knight);
             const r = area.getBoundingClientRect();
             camera.aspect = innerWidth / innerHeight;
-            // far enough for the whole knight (2.4 m tall, 1.6 m wide) to fit in the free area
             const tan = Math.tan((camera.fov * Math.PI) / 360);
             const distance = Math.max((2.4 * innerHeight) / r.height, (1.6 * innerHeight) / r.width) / (2 * tan);
             camera.position.set(0, 1.1 + distance * 0.08, distance);
@@ -222,7 +290,10 @@ function openPreview() {
 function closePreview() {
     if (!view) return;
     G.preview = null;
+    camera.clearViewOffset();
     view.knight.dispose();
+    for (const mesh of view.hidden) mesh.setEnabled(true);
+    scene.fog = view.fog;
     view = null;
 }
 export function openGear() {

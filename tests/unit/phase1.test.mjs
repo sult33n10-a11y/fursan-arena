@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TUNE } from '../../src/data/tune.js';
-import { blockDrainPerSecond, blockDrainThisStep, crouchAvoids, mayRegen, strikeReact } from '../../src/combat/rules.js';
+import { blockDrainPerSecond, blockDrainThisStep, mayRegen, strikeReact } from '../../src/combat/rules.js';
 
 test('a short block drains nothing, and a larger shield then drains faster', () => {
     for (const shield of ['none', 'small', 'medium', 'large']) {
@@ -24,13 +24,6 @@ test('stamina does not regenerate while blocking, including past the grace perio
     assert.equal(mayRegen({ st: 'parry', t: TUNE.blockGrace + 0.4, regenWait: 0 }), false);
     assert.equal(mayRegen({ st: 'idle', t: 1, regenWait: 0 }), true);
     assert.equal(mayRegen({ st: 'idle', t: 1, regenWait: 0.4 }), false);
-});
-
-test('a crouch dodges side cuts and still takes overhead and thrust', () => {
-    assert.equal(crouchAvoids('left'), true);
-    assert.equal(crouchAvoids('right'), true);
-    assert.equal(crouchAvoids('overhead'), false);
-    assert.equal(crouchAvoids('thrust'), false);
 });
 
 test('the body reacts differently to a side cut, an overhead, a thrust, and the two sides match', () => {

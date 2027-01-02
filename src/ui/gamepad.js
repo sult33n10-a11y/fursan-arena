@@ -113,7 +113,9 @@ export function pollGamepad() {
 }
 export function setup1() {
     try {
-        map = { ...DEFAULT_PAD, ...JSON.parse(store.get('pad', '{}')) };
+        const saved = JSON.parse(store.get('pad', '{}'));
+        map = { ...DEFAULT_PAD };
+        for (const key of Object.keys(DEFAULT_PAD)) if (Number.isFinite(saved[key])) map[key] = saved[key];
     } catch {
         map = { ...DEFAULT_PAD };
     }

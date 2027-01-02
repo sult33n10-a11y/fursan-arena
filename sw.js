@@ -1,7 +1,7 @@
 // Offline single player. Always the network first, so a new version is never mixed with old files;
 // the saved copy is used only without a connection. Server requests (other origins) are never cached.
 // A stamped build replaces CACHE and PRECACHE (see tools/stamp.mjs).
-const CACHE = 'fursan-v7';
+const CACHE = 'fursan-v9';
 const PRECACHE = [];
 
 self.addEventListener('install', e =>

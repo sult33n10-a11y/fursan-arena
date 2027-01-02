@@ -2,7 +2,8 @@ import { resetStats } from './record.js';
 import { chooseMap, syncLoadouts } from './loadout.js';
 import { ffaSpawns } from '../data/maps.js';
 import { current, loadMap, resetBlocks } from '../scene/arena.js';
-import { record } from '../net/profile.js';
+import { localProfile, record } from '../net/profile.js';
+import { TUNE } from '../data/tune.js';
 import { sendServer } from '../net/server/client.js';
 import { stopTraining } from './training.js';
 import { COUNTDOWN } from '../combat/rules.js';
@@ -33,7 +34,9 @@ export function spawnTeams(n) {
                       net.roster.slots.reduce((top, s, i) => (s ? i + 1 : top), 0)
                   )
                 : FFA_N
-            : n * 2;
+            : n === 4
+              ? 8
+              : n * 2;
     const side = net.live ? net.side : 0,
         me = Math.min(net.live ? net.slot : 0, count - 1);
     for (let i = 0; i < count; i++) {
@@ -53,6 +56,7 @@ export function spawnTeams(n) {
         fighters.push(f);
     }
     G.player = fighters[me];
+    G.player.celebration = localProfile().celebration || 'cheer';
     G.ally = n !== 3 ? fighters.find(f => f !== G.player && f.team === 'blue') || null : null;
     fighters.forEach(nameFighter);
 }
@@ -103,14 +107,15 @@ export function launch(n) {
     hideResult();
     $('hud').classList.remove('hidden');
     const ffa = isFFA();
-    $('ally-hud').classList.toggle('hidden', n === 1 || ffa);
-    $('enemy2-hud').classList.toggle('hidden', n === 1);
-    $('enemy1-hud').classList.toggle('hidden', ffa);
+    const many = ffa || n === 4;
+    $('ally-hud').classList.toggle('hidden', n === 1 || many);
+    $('enemy2-hud').classList.toggle('hidden', n === 1 || n === 4);
+    $('enemy1-hud').classList.toggle('hidden', many);
     $('score-blue').classList.toggle('hidden', ffa);
     $('score-red').classList.toggle('hidden', ffa);
-    $('ffa-scoreboard').classList.toggle('hidden', !ffa);
-    $('mode-badge').textContent = n === 1 ? '1 ضد 1' : n === 2 ? '2 ضد 2' : 'حر للجميع';
-    if (ffa) buildFFAScoreboard();
+    $('ffa-scoreboard').classList.toggle('hidden', !many);
+    $('mode-badge').textContent = n === 1 ? '1 ضد 1' : n === 2 ? '2 ضد 2' : n === 4 ? '4 ضد 4' : 'حر للجميع';
+    if (many) buildFFAScoreboard();
     applyLayout();
     beginIntro();
 }
@@ -216,6 +221,28 @@ function paintResult() {
     $('result-overlay').classList.toggle('lost', lost);
     $('result-overlay').classList.toggle('draw', !won && !lost);
     $('result-kicker').textContent = won ? 'إنجاز في الحلبة' : lost ? 'المعركة لم تنتهِ بعد' : 'لا غالب ولا مغلوب';
+    const reward = $('result-reward');
+    if (reward) reward.textContent = purseText(won, lost);
+    if (won) {
+        sfx.playHorn(true);
+        crowdReact('end');
+    }
+}
+function purseText(won, lost) {
+    const purse = G.purse;
+    if (!purse) return won ? 'النصر يُحسب في رتبتك.' : lost ? 'كل هزيمة تعلّم توقيت الرد.' : '';
+    if (purse.delta > 0 && purse.field > 2 && G.mode === 3)
+        return `فزت على ${purse.field - 1} فرسان × ${purse.win} = +${purse.delta} ذهب. الرصيد ${purse.gold}.`;
+    if (purse.delta > 0) return `+${purse.delta} ذهب. الرصيد ${purse.gold}.`;
+    if (purse.delta < 0) return `خسارة الذهب: −${-purse.delta} ذهب. الرصيد ${purse.gold}. الذهب لا ينزل تحت الصفر.`;
+    if (lost) return 'لا عقوبة ذهب في التدريب أو اللعب ضد الفارس الآلي.';
+    return '';
+}
+export function abandonMatch(reason = 'quit') {
+    if (G.demo || G.training || G.phase === 'over' || !G.stats) return;
+    G.abandoned = reason;
+    G.phase = 'over';
+    report();
 }
 export function finishMatch() {
     G.phase = 'over';
@@ -332,10 +359,18 @@ export function report() {
             stats: (G.fighterStats && G.fighterStats[f.id]) || {}
         })),
         loadout: G.player.loadout,
-        stats: G.stats
+        stats: G.stats,
+        field: fighters.length,
+        tourney: !!G.tourney,
+        quit: G.abandoned === 'quit',
+        dropped: G.abandoned === 'dropped',
+        practice: !net.live && !G.tourney
     };
+    if (G.abandoned) match.result = 'loss';
     G.stats = null;
-    record(match);
+    G.abandoned = null;
+    const gain = record(match);
+    G.purse = { delta: gain?.purse || 0, gold: gain?.balance ?? 0, win: TUNE.purse.win, field: match.field };
     const serverMatch = net.room?.view?.match;
     if (net.live && serverMatch)
         sendServer('result', {
@@ -398,7 +433,7 @@ export function checkRound(dt) {
             return;
         }
         G.timer -= dt;
-        if (G.mode === 2) {
+        if (G.mode === 2 || G.mode === 4) {
             if (!b.length && !r.length) {
                 net.win = 'draw';
                 endElim();

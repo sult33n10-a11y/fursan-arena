@@ -25,8 +25,8 @@ export class Fail extends Error {
 const ID = /^FRS-[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/;
 export const isId = v => typeof v === 'string' && ID.test(v);
 export const isCode = v => typeof v === 'string' && /^\d{4}$/.test(v);
-export const isMode = v => v === 1 || v === 2 || v === 3;
-export const capOf = mode => (mode === 3 ? 6 : mode * 2);
+export const isMode = v => v === 1 || v === 2 || v === 3 || v === 4;
+export const capOf = mode => (mode === 3 ? 6 : mode === 4 ? 8 : mode * 2);
 
 // Control characters and invisible direction marks are removed from names.
 export function cleanName(v) {

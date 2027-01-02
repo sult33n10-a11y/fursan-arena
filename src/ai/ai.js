@@ -6,7 +6,6 @@ import { angDiff, clamp, rand } from '../core/math.js';
 import { G } from '../core/shared.js';
 import { net } from '../net/common.js';
 import { current, obstaclePillars, voxelBlocks } from '../scene/arena.js';
-import { MAPS } from '../data/maps.js';
 
 export let DIFF;
 
@@ -55,11 +54,15 @@ export function think(k, dt) {
             roll = Math.random(),
             // A short windup is harder to read, so a fast light weapon lands more of its weaker hits.
             read = clamp(0.62 + 0.38 * WEAPONS[e.loadout.weapon].windup, 0.72, 1.12),
-            parry = D.parry * read,
-            share = D.crouchShare ?? 0.35;
-        if (roll < parry) ai.parryAt = Math.max(0.12, eta - (Math.random() < D.perfect ? rand(0.05, 0.14) : rand(0.28, 0.42)));
-        else if (roll < parry + D.dodge * (1 - share)) ai.dashAt = Math.max(0.12, eta - 0.1);
-        else if (roll < parry + D.dodge) ai.crouchAt = Math.max(0.08, eta - 0.12);
+            parry = D.parry * read;
+        const side = e.attack === 'left' || e.attack === 'right';
+        const lead = Math.random() < D.perfect ? rand(0.04, 0.09) : rand(0.1, 0.2);
+        if (roll < parry + D.dodge) {
+            if (side) ai.crouchAt = Math.max(0.06, eta - lead);
+            else if (e.attack === 'overhead') ai.dashAt = Math.max(0.06, eta - lead);
+            else if (k.shieldBroken) ai.dashAt = Math.max(0.06, eta - lead);
+            else ai.parryAt = Math.max(0.06, eta - lead);
+        }
     }
     if (ai.parryAt >= 0 && (ai.parryAt -= dt) < 0) {
         ai.parryAt = -1;
@@ -76,10 +79,6 @@ export function think(k, dt) {
         ai.crouchAt = -1;
         k.crouch();
     }
-    // One roll per crouch. Rolling again every step made a side cut almost sure to become an overhead.
-    if (T.st !== 'crouch') ai.crouchPunish = -1;
-    else if (ai.crouchPunish < 0) ai.crouchPunish = Math.random() < (D.punish ?? 0.8) ? 1 : 0;
-    if (ai.crouchPunish === 1 && k.st === 'windup' && (k.attack === 'left' || k.attack === 'right')) k.strike('overhead');
     if (k.st === 'parry' && (ai.release -= dt) < 0) k.endParry();
     if (k.st === 'windup' && ai.morphAt > 0 && k.t > ai.morphAt) {
         ai.morphAt = -1;
@@ -88,7 +87,8 @@ export function think(k, dt) {
     }
     if (k.st === 'windup' && ai.feintAt > 0 && k.t > ai.feintAt) {
         ai.feintAt = -1;
-        k.parry();
+        if (k.shieldBroken) k.dash(-dx / dist, -dz / dist);
+        else k.parry();
         ai.next = 0.12;
     }
 
@@ -98,10 +98,13 @@ export function think(k, dt) {
     const wants = ai.next <= 0.35 && k.stam > 26 && !crowd;
     if (k.st === 'idle' && ai.next <= 0 && !crowd && !opening && ai.parryAt < 0) {
         if (dist < 2.45 * reach && k.stam > 26) {
-            const punish = ai.crouchPunish === 1;
             const r = Math.random();
-            k.strike(T.st === 'stun' || punish ? 'overhead' : r < 0.27 ? 'right' : r < 0.54 ? 'left' : r < 0.77 ? 'overhead' : 'thrust');
+            const sig = WEAPONS[k.loadout.weapon].signature;
+            const pick = sig === 'thrust' ? 'thrust' : sig === 'overhead' ? 'overhead' : r < 0.5 ? 'right' : 'left';
+            const press = T.shieldBroken ? 0.78 : 0.62;
+            k.strike(T.st === 'stun' ? 'overhead' : r < press ? pick : r < 0.86 ? 'right' : r < 0.93 ? 'overhead' : 'thrust');
             k.holding = Math.random() < D.heavy ? k.attack : null;
+            if (!k.holding) k.holding = null;
             ai.feintAt = Math.random() < D.feint ? k.dur * 0.55 : -1;
             ai.morphAt = Math.random() < D.morph ? k.dur * rand(0.2, 0.55) : -1;
             // Faster weapons swing again sooner, so a light blade can trade hit count for lower damage.
@@ -137,12 +140,6 @@ export function think(k, dt) {
     };
     obstaclePillars.forEach(p => avoid(p.x, p.z, 2.4));
     voxelBlocks.forEach(b => avoid(b.position.x, b.position.z, 1.5));
-    // stay off the lava
-    const out = Math.hypot(k.pos.x, k.pos.z);
-    if (G.effects !== false && MAPS[current].special?.type === 'lava' && out > MAPS[current].special.inner - 1) {
-        mx -= (k.pos.x / out) * 1.5;
-        mz -= (k.pos.z / out) * 1.5;
-    }
     const l = Math.hypot(mx, mz);
     if (l > 1) {
         mx /= l;
@@ -176,9 +173,7 @@ export function setup1() {
             morph: 0,
             reread: 0,
             heavy: 0.08,
-            solo: true,
-            crouchShare: 0.28,
-            punish: 0.5
+            solo: true
         },
         normal: {
             parry: 0.57,
@@ -190,9 +185,7 @@ export function setup1() {
             morph: 0.08,
             reread: 0.5,
             heavy: 0.18,
-            solo: true,
-            crouchShare: 0.35,
-            punish: 0.8
+            solo: true
         },
         hard: {
             parry: 0.55,
@@ -204,9 +197,7 @@ export function setup1() {
             morph: 0.2,
             reread: 0.8,
             heavy: 0.28,
-            solo: false,
-            crouchShare: 0.42,
-            punish: 0.95
+            solo: false
         }
     };
 }

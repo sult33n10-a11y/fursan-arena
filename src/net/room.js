@@ -3,13 +3,28 @@ import { voice } from '../audio/voice.js';
 import { fighters } from '../combat/knight.js';
 import { G } from '../core/shared.js';
 import { $ } from '../core/storage.js';
-import { endForfeit, hideResult, startDemo } from '../match/match.js';
+import { abandonMatch, endForfeit, hideResult, startDemo } from '../match/match.js';
 import { capOf } from '../match/state.js';
 import { net, netMsg, netPeers, num, peerName, send } from './common.js';
 import { leaveRoom, mmAnnounceRoom, mmStart, retryCode } from './lobby.js';
 import { dc } from './rtc.js';
 import { hostStart, nameFighter, readAttempts, readEvents, readKnights, readRound, sendRound, startOnline } from './sync.js';
-import { FFA_N } from '../scene/knight-assets.js';
+import { TUNE } from '../data/tune.js';
+
+function fillTeamBots(r, n) {
+    const blue = [0, 2, 4, 6].filter(i => i < n && r.slots[i]).length;
+    const red = [1, 3, 5, 7].filter(i => i < n && r.slots[i]).length;
+    const want = Math.max(blue, red, 1);
+    for (const side of [0, 1]) {
+        let have = side === 0 ? blue : red;
+        for (let i = side; i < n && have < want; i += 2) {
+            if (r.slots[i]) continue;
+            r.slots[i] = botId(i);
+            have++;
+        }
+    }
+    for (let i = 0; i < n; i++) if (!r.slots[i]) r.slots[i] = botId(i);
+}
 import { showNet } from '../ui/online.js';
 import { DROP_HOLD_MS, botId, dropState, isBotId } from './drop.js';
 import { banner } from '../ui/hud.js';
@@ -33,6 +48,7 @@ export function onRoomPeers(ch) {
                 readAttempts(p);
             }
         }
+    if (net.live) fighters.forEach(nameFighter);
     showNet();
 }
 // ---------- قائمة اللاعبين والمضيف ----------
@@ -47,10 +63,10 @@ export function readRoster(p) {
     net.roster = {
         t: num(r.t, 0, 1e6),
         h: r.h,
-        order: r.order.slice(0, 6).map(String),
-        mode: r.mode === 1 ? 1 : r.mode === 3 ? 3 : 2,
+        order: r.order.slice(0, 8).map(String),
+        mode: r.mode === 1 || r.mode === 3 || r.mode === 4 ? r.mode : 2,
         diff: DIFF[r.diff] ? r.diff : 'normal',
-        slots: [0, 1, 2, 3, 4, 5].map(i => (typeof r.slots[i] === 'string' ? r.slots[i] : null)),
+        slots: [0, 1, 2, 3, 4, 5, 6, 7].map(i => (typeof r.slots[i] === 'string' ? r.slots[i] : null)),
         m: num(r.m, 0, 1e15),
         live: !!r.live
     };
@@ -70,12 +86,13 @@ export function syncMatch() {
     if (r.live && r.m !== net.match && i >= 0 && !net.live) return startOnline();
     if (net.live && ((!r.live && G.phase !== 'over') || (i < 0 && r.live))) {
         voice.stop();
+        if (i < 0 && r.live) abandonMatch('dropped');
         net.live = false;
         hideResult();
         startDemo();
         $('start-overlay').classList.add('hidden');
         $('online').classList.remove('hidden');
-        netMsg(i < 0 ? 'خرجت من المباراة بسبب انقطاع. ستدخل المباراة القادمة.' : '');
+        netMsg(i < 0 ? 'خرجت من المباراة بسبب انقطاع. احتُسبت خسارة. ستدخل المباراة القادمة.' : '');
     } else if (net.live) {
         fighters.forEach(f => {
             const slot = r.slots[f.id];
@@ -105,7 +122,15 @@ export function syncMatch() {
     }
 }
 export function claimHost(gone) {
-    const r = net.roster || { t: 0, order: [net.me], mode: net.homeMode, diff: G.difficulty, slots: [net.me, null, null, null, null, null], m: 0, live: false };
+    const r = net.roster || {
+        t: 0,
+        order: [net.me],
+        mode: net.homeMode,
+        diff: G.difficulty,
+        slots: [net.me, null, null, null, null, null, null, null],
+        m: 0,
+        live: false
+    };
     net.roster = {
         ...r,
         t: r.t + 1,
@@ -119,7 +144,7 @@ export function claimHost(gone) {
 }
 export function claimHostRandom(mode, order) {
     const cap = capOf(mode),
-        slots = Array(6).fill(null);
+        slots = Array(8).fill(null);
     order.slice(0, cap).forEach((id, i) => (slots[i] = id));
     net.roster = { t: 1, h: net.me, order: order.slice(0, cap), mode, diff: G.difficulty, slots, m: 0, live: false };
     pushRoster();
@@ -153,6 +178,7 @@ export function setup1() {
                 if (now - net.joinedAt > 1800) {
                     if (!net.server && peers.some(p => p.peer !== net.me)) return retryCode();
                     net.creating = false;
+                    send({ creating: false });
                     if (net.random && net.preOrder.length) claimHostRandom(net.homeMode, net.preOrder);
                     else claimHost();
                     netMsg('');
@@ -205,13 +231,13 @@ export function setup1() {
                 }
         }
         for (const p of peers)
-            if (!r.order.includes(p.peer) && !gone(p.peer) && r.order.length < capOf(r.mode)) {
+            if (!p.presence?.creating && !r.order.includes(p.peer) && !gone(p.peer) && r.order.length < capOf(r.mode)) {
                 r.order = [...r.order, p.peer];
                 changed = true;
             }
         if (!r.live) {
             const n = capOf(r.mode);
-            for (let i = n; i < FFA_N; i++)
+            for (let i = n; i < 8; i++)
                 if (r.slots[i]) {
                     r.slots[i] = null;
                     changed = true;
@@ -219,7 +245,7 @@ export function setup1() {
             for (const id of r.order) {
                 const at = r.slots.indexOf(id);
                 if (at < 0) {
-                    const f = [0, 1, 2, 3, 4, 5].find(i => i < n && !r.slots[i]);
+                    const f = [0, 1, 2, 3, 4, 5, 6, 7].find(i => i < n && !r.slots[i]);
                     if (f != null) {
                         r.slots[f] = id;
                         changed = true;
@@ -234,26 +260,22 @@ export function setup1() {
                         changed = true;
                     }
                 if (r.slots.slice(0, n).every(Boolean)) hostStart();
-            } else if (net.random) {
+            } else {
                 const present = r.order.filter(id => id === net.me || (net.seen[id] && now - net.seen[id] < 2500));
-                if (r.mode === 3) {
-                    if (present.length >= 6) hostStart();
-                    else if (present.length >= 2) {
-                        if (present.length !== net.ffaN) {
-                            net.ffaN = present.length;
-                            net.ffaCd = 5000;
-                            net.ffaCdT = now;
-                        } else if (!net.ffaCd) {
-                            net.ffaCd = 5000;
-                            net.ffaCdT = now;
-                        }
-                        if (now - net.ffaCdT >= 5000) hostStart();
-                    } else {
-                        net.ffaCd = 0;
-                        net.ffaN = 0;
-                    }
-                } else if (present.length >= n) hostStart();
-                mmAnnounceRoom();
+                if (present.length !== net.lobbyN) {
+                    net.lobbyN = present.length;
+                    net.lobbyAt = now;
+                }
+                const waited = net.lobbyAt ? now - net.lobbyAt : 0;
+                net.lobbyLeft = present.length >= TUNE.lobbyMin ? Math.max(0, TUNE.lobbyWait - waited / 1000) : 0;
+                if (present.length >= n) {
+                    if (r.mode === 4) fillTeamBots(r, n);
+                    hostStart();
+                } else if (present.length >= TUNE.lobbyMin && waited >= TUNE.lobbyWait * 1000) {
+                    if (r.mode === 4) fillTeamBots(r, n);
+                    hostStart();
+                }
+                if (net.random) mmAnnounceRoom();
             }
         }
         if (r.live && !Object.keys(net.lost).length) {

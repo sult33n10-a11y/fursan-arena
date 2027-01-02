@@ -1,3 +1,4 @@
+import { Vector3 } from '../core/vec.js';
 import { camera } from '../scene/renderer.js';
 
 export let VOWELS, SoundFX, sfx;
@@ -190,7 +191,8 @@ export function setup1() {
             let pan = 0,
                 att = 1;
             if (pos) {
-                const v = new THREE.Vector3().copy(pos).applyMatrix4(camera.matrixWorldInverse);
+                camera.updateMatrixWorld();
+                const v = new Vector3().copy(pos).applyMatrix4(camera.matrixWorldInverse);
                 const d = v.length() || 1;
                 pan = Math.max(-0.8, Math.min(0.8, (v.x / d) * 1.2));
                 att = 1 / (1 + Math.max(0, d - 5) * 0.16);
@@ -361,7 +363,7 @@ export function setup1() {
         // each shield size has its own sound: the larger, the deeper
         playShieldBlock(size, pos = null) {
             if (!this.ok) return;
-            const f = { small: 260, medium: 190, large: 130 }[size] || 200,
+            const f = { buckler: 300, small: 260, medium: 190, large: 130, tower: 100 }[size] || 200,
                 o = this.out(pos, 0.8, 0.12);
             this.tone(o, { f0: f, f1: f * 0.45, dur: 0.16, g: 0.9 });
             this.noise(o, { dur: 0.09, type: 'lowpass', f0: f * 9, f1: f * 2, g: 0.7, a: 0.002 });
@@ -381,6 +383,20 @@ export function setup1() {
                 this.tone(o, { f0: 1760, dur: 0.5, g: 0.12, a: 0.002 });
                 this.noise(o, { dur: 1.2, f0: 700, f1: 500, q: 2, g: 0.35, a: 0.4 });
             } else this.noise(o, { dur: 1.8, f0: 520, f1: 760, q: 1.4, g: 0.45, a: 0.7 });
+        }
+        playShieldBreak(size, pos = null) {
+            if (!this.ok) return;
+            const wood = size === 'buckler' || size === 'small' || size === 'medium';
+            const o = this.out(pos, 0.85, 0.28);
+            this.noise(o, { dur: 0.28, type: 'lowpass', f0: wood ? 1400 : 2600, f1: 180, g: 0.85 });
+            this.tone(o, { f0: wood ? 140 : 220, f1: 40, dur: 0.32, g: 0.7 });
+            if (!wood) this.metal(pos, false, 0.55);
+        }
+        playHelmetOff(pos = null) {
+            if (!this.ok) return;
+            this.metal(pos, true, 0.4);
+            const o = this.out(pos, 0.55, 0.2);
+            this.tone(o, { f0: 480, f1: 160, dur: 0.18, g: 0.45 });
         }
         playGuardBreak(pos) {
             if (!this.ok) return;
@@ -408,11 +424,34 @@ export function setup1() {
             src.connect(out);
             src.start();
         }
-        playPain(k) {
+        playPain(k, kind = 'light') {
+            const skin = { plate: 1, black: 0.86, great: 0.92, brigandine: 1.06, chain: 1.12 }[k.knightId] || 1;
+            if (this.ok && this.efforts && this.efforts.length) {
+                let idx = (audioRand() * this.efforts.length) | 0;
+                if (idx === this.lastPain) idx = (idx + 1) % this.efforts.length;
+                this.lastPain = idx;
+                const src = this.ctx.createBufferSource();
+                src.buffer = this.efforts[idx];
+                src.playbackRate.value = skin * (kind === 'surge' ? 0.78 : kind === 'heavy' ? 0.88 : 1.05) * (0.96 + audioRand() * 0.08);
+                const out = this.out(k.pos, kind === 'light' ? 0.38 : 0.62, 0.12);
+                src.connect(out);
+                src.start();
+                return;
+            }
             const hi = audioRand() < 0.5;
-            this.voice(k.pos, { from: hi ? 250 : 205, to: 115, dur: 0.3, g: 0.34, v0: hi ? 'a' : 'o', v1: 'u', rough: 0.55, body: k.body });
+            this.voice(k.pos, {
+                from: (hi ? 250 : 205) * skin,
+                to: 115 * skin,
+                dur: kind === 'surge' ? 0.5 : 0.3,
+                g: 0.34,
+                v0: hi ? 'a' : 'o',
+                v1: 'u',
+                rough: 0.55,
+                body: k.body
+            });
         }
         playDeath(k) {
+            this.playPain(k, 'surge');
             this.voice(k.pos, { from: 330, to: 85, dur: 1.25, g: 0.42, v0: 'a', v1: 'o', rough: 0.6, body: k.body });
             if (this.ok) {
                 const o = this.out(k.pos, 0.7, 0.2);

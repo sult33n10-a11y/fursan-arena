@@ -12,8 +12,13 @@ import { updateEffects } from '../scene/frame-effects.js';
 import { moveVector } from '../ui/controls.js';
 import { updateHud } from '../ui/hud.js';
 import { crowdHeat } from './crowd.js';
+import { recordReplay, tickKillCam } from './replay.js';
 
 export function step(dt) {
+    if (tickKillCam(dt)) {
+        updateCamera(dt);
+        return;
+    }
     if (G.hitVis > 0) G.hitVis = Math.max(0, G.hitVis - dt);
     if (net.live) G.hitStop = G.slowMo = 0; // لا إبطاء للزمن أونلاين: التجمّد بصري فقط
     G.visHold = !!(net.live && G.hitVis > 0);
@@ -51,6 +56,7 @@ export function step(dt) {
         else think(f, dt);
     }
     fighters.forEach(f => f.update(dt));
+    recordReplay();
     checkRound(dt);
     mapStep(dt);
     countdown();

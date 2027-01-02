@@ -1,3 +1,4 @@
+import { Vector3 } from '../core/vec.js';
 import { fighters } from '../combat/knight.js';
 import { sceneVerdict, sceneWinner } from '../match/verdict.js';
 import { tmpV, tmpV2 } from '../combat/outcome.js';
@@ -30,8 +31,10 @@ function moveCamera(dt, rate) {
     camLook.lerp(tmpV2, k);
     camera.position.copy(camPos);
     if (G.shakeAmt > 0.002) {
-        camera.position.x += (Math.random() - 0.5) * G.shakeAmt * 0.4;
-        camera.position.y += (Math.random() - 0.5) * G.shakeAmt * 0.4;
+        const punch = G.hitVis > 0 ? 1.35 : 1;
+        camera.position.x += (Math.random() - 0.5) * G.shakeAmt * 0.55 * punch;
+        camera.position.y += (Math.random() - 0.5) * G.shakeAmt * 0.42 * punch;
+        camera.position.z += (Math.random() - 0.5) * G.shakeAmt * 0.28 * punch;
     }
     camera.lookAt(camLook);
 }
@@ -40,6 +43,17 @@ function markFinale() {
 }
 export function updateCamera(dt) {
     markFinale();
+    if (G.killcam) {
+        const frame = G.killcam.frames[Math.min(G.killcam.frames.length - 1, Math.floor(G.killcam.i))];
+        const who = frame?.knights.find(k => k.id === G.killcam.victim) || frame?.knights[0];
+        if (who) {
+            const fx = Math.sin(who.yaw),
+                fz = Math.cos(who.yaw);
+            tmpV.set(who.x - fx * 3.4 + fz * 2.2, who.y + 1.7, who.z - fz * 3.4 - fx * 2.2);
+            tmpV2.set(who.x, who.y + 1.15, who.z);
+            return moveCamera(dt, 6);
+        }
+    }
     if (G.demo) {
         const a = G.clock * 0.13;
         camera.position.set(Math.sin(a) * 7.6, 2.9, Math.cos(a) * 7.6);
@@ -84,7 +98,7 @@ export function updateCamera(dt) {
     tmpV.set(who.pos.x - s * back - c * side, who.pos.y + up + Math.max(0, 4.1 - back) * 0.45, who.pos.z - c * back + s * side);
     const ahead = d * (tall ? 0.55 : 0.6);
     tmpV2.set(who.pos.x + s * ahead, who.pos.y + (tall ? 0.8 : 1.05), who.pos.z + c * ahead);
-    moveCamera(dt, me.alive ? 11 : 3);
+    moveCamera(dt, me.alive ? 14 : 3.4);
 }
 export function updateMarkers() {
     markFinale();
@@ -138,7 +152,7 @@ export function setup1() {
     // ============================================================
     G.camYaw = 0;
     G.camReady = false;
-    camPos = new THREE.Vector3();
-    camLook = new THREE.Vector3();
+    camPos = new Vector3();
+    camLook = new Vector3();
     fallTime = 0;
 }

@@ -4,6 +4,7 @@ import { G } from '../core/shared.js';
 import { $, store } from '../core/storage.js';
 import { WEAPONS } from '../data/weapons.js';
 import { localProfile } from '../net/profile.js';
+import { tourneyPrize } from '../data/progression.js';
 import { crowdReact } from './crowd.js';
 import { launch } from './match.js';
 
@@ -11,7 +12,6 @@ const NAMES = ['سالم', 'فهد', 'ناصر', 'راكان', 'بدر', 'ماج
 const ARMS = Object.keys(WEAPONS);
 const ROUND = ['ربع النهائي', 'نصف النهائي', 'النهائي'];
 const LEVEL = ['easy', 'normal', 'hard'];
-const PRIZE = 400;
 const TOURNEY_NAME = 'بطولة الساحة';
 const TITLE = 'بطل بطولة الساحة';
 const NS = 'http://www.w3.org/2000/svg';
@@ -112,6 +112,11 @@ export function tourneyOver(playerWon, draw) {
             const sheet = $('result-overlay');
             sheet.classList.remove('hidden');
             sheet.classList.add('flex', 'lost');
+            const reward = $('result-reward');
+            const purse = G.purse;
+            if (reward)
+                reward.textContent =
+                    purse?.delta < 0 ? `خسارة الذهب: −${-purse.delta} ذهب. الرصيد ${purse.gold}. الذهب لا ينزل تحت الصفر.` : 'كل هزيمة تعلّم توقيت الرد.';
             G.tourney = null;
         }, 1600);
         return true;
@@ -128,32 +133,37 @@ export function tourneyOver(playerWon, draw) {
     t.round++;
     if (t.round >= 3) {
         const champ = t.knights.find(k => k.you);
-        stampTitle();
-        t.prize = PRIZE;
+        const prize = tourneyPrize(t.knights.length, 3);
+        stampTitle(prize);
+        t.prize = prize.bonus;
         crowdReact('title');
         G.tourney = null;
-        showChamp(champ ? champ.name : 'أنت');
+        showChamp(champ ? champ.name : 'أنت', prize);
         return true;
     }
     showBracket();
     return true;
 }
 
-function stampTitle() {
+function stampTitle(prize) {
     const p = localProfile();
     const last = p.history && p.history[0];
     if (last && last.result === 'win' && !last.title) last.title = TITLE;
     p.titles = (p.titles || 0) + 1;
-    p.gold = (p.gold || 0) + PRIZE;
+    // Bout wins were paid as each match ended. The championship bonus is one win reward per knight in the field.
+    p.gold = (p.gold || 0) + prize.bonus;
     p.lastTitle = TITLE;
     store.set('profile', JSON.stringify(p));
 }
 
-function showChamp(name) {
+function showChamp(name, prize) {
     $('tourney').classList.add('hidden');
     $('tw-kicker').textContent = TOURNEY_NAME;
     $('tw-champ').textContent = name;
     $('tw-title').textContent = TITLE;
+    const line = $('tw-prize');
+    if (line)
+        line.textContent = `انتصارات الجدول: ${prize.defeated} × ${prize.win} = ${prize.bouts} ذهب. مكافأة البطولة: ${prize.field} × ${prize.win} = ${prize.bonus} ذهب. المجموع ${prize.total} ذهب.`;
     $('tourney-win').classList.remove('hidden');
 }
 

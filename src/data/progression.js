@@ -1,7 +1,8 @@
 // Ranks, gold, statistics and history (specification 6). Runs on the server, and locally offline.
 import { RANKS, unlockedShields, unlockedWeapons } from './ranks.js';
 import { DEFAULT_LOADOUT, cleanLoadout } from './weapons.js';
-import { SKINS, owns, priceOf } from './cosmetics.js';
+import { KNIGHTS, PLUMES, SKINS, owns, priceOf } from './cosmetics.js';
+import { TUNE } from './tune.js';
 
 export const HISTORY = 50;
 export const STAT_KEYS = [
@@ -51,9 +52,11 @@ export function emptyProfile() {
         history: [],
         bought: [],
         titles: 0,
-        loadout: { ...DEFAULT_LOADOUT },
-        look: { skin: 'guard' },
-        sets: []
+        loadout: { weapon: 'sword', shield: 'none' },
+        look: { skin: 'guard', knight: 'plate', plume: 'crimson' },
+        celebration: 'cheer',
+        sets: [],
+        shop: 1
     };
 }
 export const accuracy = list => {
@@ -112,6 +115,27 @@ function counts(profile, match, day) {
     for (const id of match.opponents || []) today.vs[id] = (today.vs[id] || 0) + 1;
     return true;
 }
+// Gold change for one finished match. Practice against bots and training pay nothing.
+export function purseFor(match) {
+    if (!match || match.result === 'training' || match.result === 'uncounted' || match.practice) return 0;
+    const win = TUNE.purse.win;
+    if (match.result === 'win') {
+        if (match.mode === 3) {
+            const field = Math.max(2, Math.min(6, match.field || match.players?.length || 2));
+            return win * (field - 1);
+        }
+        return win;
+    }
+    if (match.result === 'draw') return match.tourney ? 0 : TUNE.purse.draw;
+    if (match.result === 'loss') return match.online || match.tourney || match.quit || match.dropped ? -TUNE.purse.loss : 0;
+    return 0;
+}
+export function tourneyPrize(field = 8, defeated = 3) {
+    const win = TUNE.purse.win;
+    const bouts = win * defeated;
+    const bonus = win * field * TUNE.purse.tourneyField;
+    return { bouts, bonus, total: bouts + bonus, field, defeated, win };
+}
 // Adds one match to the profile. Returns null if it was already counted or is not acceptable.
 export function applyMatch(profile, match) {
     if (!match || typeof match.id !== 'string' || match.id.length > 60 || profile.seen.includes(match.id)) return null;
@@ -119,9 +143,9 @@ export function applyMatch(profile, match) {
     if (match.result === 'training') {
         profile.trained = 1;
         const gold = promote(profile);
-        return { counted: false, rank: profile.rank, rankUp: gold > 0, gold };
+        return { counted: false, rank: profile.rank, rankUp: gold > 0, gold, purse: 0 };
     }
-    if (!match.online && !plausible(match)) return null;
+    if (!match.online && !match.quit && !match.dropped && !plausible(match)) return null;
     profile.seen = [...profile.seen.slice(-199), match.id];
     const day = new Date(match.date || Date.now()).toISOString().slice(0, 10);
     for (const old of Object.keys(profile.days)) if (old !== day) delete profile.days[old];
@@ -150,6 +174,11 @@ export function applyMatch(profile, match) {
         }
         if (counted || match.result !== 'win') profile.recent = [...profile.recent.slice(-19), [stats.reached, stats.active]];
     }
+    const practice = !match.online && !match.tourney;
+    let paid = 0;
+    if (match.result === 'loss') paid = practice ? 0 : purseFor(match);
+    else if (match.result !== 'uncounted' && (!practice || counted)) paid = purseFor({ ...match, practice: false });
+    if (paid) profile.gold = Math.max(0, profile.gold + paid);
     const gold = promote(profile);
     profile.history.unshift({
         id: match.id,
@@ -165,14 +194,16 @@ export function applyMatch(profile, match) {
         forfeit: !!match.forfeit,
         players: (match.players || []).slice(0, 6),
         stats,
-        counted
+        counted,
+        purse: paid
     });
     profile.history.length = Math.min(profile.history.length, HISTORY);
-    return { counted, rank: profile.rank, rankUp: gold > 0, gold };
+    return { counted, rank: profile.rank, rankUp: gold > 0, gold, purse: paid, balance: profile.gold };
 }
 // Keep skins the player already earned under the old map and statistic rules.
 export function migrateProfile(profile) {
     profile.kept ||= [];
+    if (!profile.celebration) profile.celebration = 'cheer';
     const keep = (id, yes) => {
         if (yes && !profile.kept.includes(id)) profile.kept.push(id);
     };
@@ -182,13 +213,23 @@ export function migrateProfile(profile) {
     keep('city', (profile.mapWins?.city || 0) >= 10);
     keep('iron', (profile.stats?.largePerfect || 0) >= 25);
     keep('duelist', (profile.stats?.bareWins || 0) >= 25);
+    if (profile.rank >= 15) keep('general', true);
+    if (profile.rank >= 2) profile.keptGear = true;
+    if (profile.shop !== 1) {
+        const veteran = profile.wins > 0 || profile.history?.length || profile.rank > 1 || profile.bought?.length || profile.gold > 0;
+        if (veteran) profile.keptGear = true;
+        else profile.loadout = { weapon: 'sword', shield: 'none' };
+        profile.shop = 1;
+    }
+    if (!owns(profile, 'weapon', profile.loadout?.weapon)) profile.loadout = { weapon: 'sword', shield: 'none' };
+    if (!owns(profile, 'knight', profile.look?.knight)) profile.look = { ...(profile.look || {}), knight: 'plate' };
     return profile;
 }
-export function setLoadout(profile, l) {
+export function setLoadout(profile, l, trial = false) {
     const next = cleanLoadout(l);
-    if (!unlockedWeapons().includes(next.weapon)) return false;
-    if (!unlockedShields().includes(next.shield)) next.shield = 'none';
-    profile.loadout = next;
+    if (!trial && !owns(profile, 'weapon', next.weapon)) return false;
+    if (!trial && !owns(profile, 'shield', next.shield)) next.shield = 'none';
+    if (!trial) profile.loadout = next;
     return true;
 }
 export function setLook(profile, look) {
@@ -200,13 +241,18 @@ export function setLook(profile, look) {
         ['metal', 'metal']
     ])
         if (look?.[key] && owns(profile, kind, look[key])) next[key] = look[key];
+    const knight = owns(profile, 'knight', look?.knight) ? look.knight : profile.look.knight || 'plate';
+    const plume = PLUMES.some(p => p.id === look?.plume) ? look.plume : profile.look.plume || 'crimson';
+    next.knight = knight;
+    next.plume = plume;
     profile.look = next;
 }
 // One operation that cannot repeat: owned items are not charged again.
 export function buy(profile, kind, id) {
     const price = priceOf(kind, id),
         key = kind + ':' + id;
-    if (!['skin', 'cloth', 'metal'].includes(kind) || !price || profile.bought.includes(key) || profile.gold < price) return false;
+    if (!['skin', 'cloth', 'metal', 'weapon', 'shield', 'knight'].includes(kind) || !price || profile.bought.includes(key) || profile.gold < price)
+        return false;
     profile.gold -= price;
     profile.bought.push(key);
     return true;

@@ -122,7 +122,7 @@ export function updateFFAScoreboard() {
 }
 export function updateHud() {
     dimAttacks();
-    if (isFFA()) {
+    if (isFFA() || G.mode === 4) {
         hud('p-hp', G.player.hp, true);
         hud('p-stam', G.player.stam);
         $('btn-bandage').classList.toggle('spent', !G.player.bandages);

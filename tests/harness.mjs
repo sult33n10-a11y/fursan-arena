@@ -10,7 +10,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MCP_PW = '/usr/local/lib/node_modules/@playwright/mcp/node_modules/playwright/index.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || (fs.existsSync(MCP_PW) ? MCP_PW : 'playwright'));
 const EXE = process.env.CHROMIUM || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript', '.mp3': 'audio/mpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.mp3': 'audio/mpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream' };
 
 // TEST BUILD (served from memory only): every module-level name becomes visible to window.__t,
 // the /*TEST*/ marker in main.js installs it, 3D drawing is off and MQTT points at the local broker.

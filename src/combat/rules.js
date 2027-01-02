@@ -48,9 +48,25 @@ export function mayRegen({ st, t, regenWait }) {
     return true;
 }
 
-// While crouched, a side cut misses. An overhead or a thrust still lands.
-export function crouchAvoids(type) {
-    return type === 'left' || type === 'right';
+// Which timed counter answers this strike. Side cuts share the duck.
+export function counterFor(type) {
+    if (type === 'left' || type === 'right') return TUNE.counter.side;
+    if (type === 'thrust') return TUNE.counter.thrust;
+    if (type === 'overhead') return TUNE.counter.overhead;
+    return null;
+}
+
+// The reaction is inside its active window. `t` is seconds since the reaction started.
+export function counterActive(kind, t) {
+    const spec = TUNE.counter[kind];
+    if (!spec) return false;
+    const limit = spec.active ?? spec.window ?? 0;
+    return t >= 0 && t <= limit;
+}
+
+export function counterPerfect(kind, t) {
+    const spec = TUNE.counter[kind];
+    return !!spec && t >= 0 && t <= spec.perfect;
 }
 
 // How the body answers a strike. The two side cuts share one reaction.

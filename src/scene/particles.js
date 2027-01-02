@@ -1,204 +1,377 @@
-import { current, getTerrainHeight, sandRipples } from './arena.js';
-import { MAPS } from '../data/maps.js';
+import { getTerrainHeight, sandRipples } from './arena.js';
+import { scene } from './renderer.js';
 import { G } from '../core/shared.js';
-import { camera, scene } from './renderer.js';
 
-export let particles, effekseerRings, sparkGeo, rippleGeo, rippleMat;
-
-export let sparkMesh;
-const SPARK_MAX = 48;
-const vecPool = [];
-function allocVec() {
-    return vecPool.pop() || new THREE.Vector3();
-}
-export function releaseSpark(p) {
-    if (!p) return;
-    if (vecPool.length < 96) {
-        vecPool.push(p.pos, p.vel);
-    }
-}
-const sparkDummy = () => sparkMesh.userData.dummy || (sparkMesh.userData.dummy = new THREE.Object3D());
-export function spawnSparks(pos, color = 0xd8c090, count = 16, speed = 8) {
-    if (!sparkMesh) {
-        sparkMesh = new THREE.InstancedMesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xd8c090 }), SPARK_MAX);
-        sparkMesh.frustumCulled = false;
-        sparkMesh.count = 0;
-        scene.add(sparkMesh);
-    }
-    sparkMesh.material.color.setHex(color);
-    for (let i = 0; i < count && particles.length < SPARK_MAX; i++) {
-        const vel = allocVec()
-            .set((Math.random() - 0.5) * 2, Math.random() * 1.4 + 0.3, (Math.random() - 0.5) * 2)
-            .normalize()
-            .multiplyScalar(speed * (0.45 + Math.random() * 0.75));
-        particles.push({ pos: allocVec().copy(pos), vel, life: 0.32 + Math.random() * 0.22, maxLife: 0.5 });
-    }
-}
-export function drawSparks() {
-    if (!sparkMesh) return;
-    const dummy = sparkDummy();
-    particles.forEach((p, i) => {
-        dummy.position.copy(p.pos);
-        dummy.scale.setScalar(Math.max(0.05, p.life / p.maxLife));
-        dummy.updateMatrix();
-        sparkMesh.setMatrixAt(i, dummy.matrix);
-    });
-    sparkMesh.count = particles.length;
-    sparkMesh.visible = particles.length > 0;
-    sparkMesh.instanceMatrix.needsUpdate = true;
-}
-
-// 26. Effekseer-inspired Shockwave Burst Ring
-export function spawnEffekseerRing(pos, color = 0x38bdf8, maxScale = 2.8) {
-    while (effekseerRings.length >= 1) {
-        const old = effekseerRings.shift();
-        scene.remove(old.mesh);
-        old.mesh.geometry.dispose();
-        old.mesh.material.dispose();
-    }
-    const m = new THREE.Mesh(
-        new THREE.RingGeometry(0.25, 0.48, 24),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })
-    );
-    m.position.copy(pos);
-    m.lookAt(camera.position);
-    scene.add(m);
-    effekseerRings.push({ mesh: m, life: 0.36, maxLife: 0.36, maxScale });
-}
-
-// 22. Sand Simulation footstep ripple
-export function spawnSandRipple(x, z) {
-    while (sandRipples.length >= 1) {
-        const old = sandRipples.shift();
-        scene.remove(old.mesh);
-    }
-    const floor = MAPS[current]?.floor;
-    const tint = floor === 'grass' ? 0x6a5a38 : floor === 'ash' ? 0x6a5048 : floor === 'cobble' ? 0x8a8074 : 0xc8ae80;
-    const mat = rippleMat.clone();
-    mat.color.setHex(tint);
-    mat.opacity = 0.42;
-    const m = new THREE.Mesh(rippleGeo, mat);
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(x, getTerrainHeight(x, z) + 0.03, z);
-    m.scale.setScalar(1.35);
-    scene.add(m);
-    sandRipples.push({ mesh: m, life: 1.6 });
-}
-
-export function setup1() {
-    // ============================================================
-    // 3. PARTICLE SYSTEM (20. Sparks + 22. Sand + 26. Effekseer Shockwaves)
-    // ============================================================
-    particles = [];
-    effekseerRings = [];
-    sparkGeo = new THREE.BoxGeometry(0.045, 0.045, 0.16);
-    rippleGeo = new THREE.CircleGeometry(0.28, 12);
-    rippleMat = new THREE.MeshBasicMaterial({ color: 0xc2a878, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
-}
-
-// Light stylised bleeding. Cuts only. A fixed pool, no per-frame allocation, and its own dice so the fight stays the same.
-const DROP_MAX = 18;
-const MARK_MAX = 12;
+const B = () => globalThis.BABYLON;
 const drops = [];
 const marks = [];
-let dropMesh, markMesh, bloodDummy;
-let dropCursor = 0,
-    markCursor = 0,
-    bloodSeed = 1;
-function bloodRand() {
-    bloodSeed = (Math.imul(bloodSeed, 1664525) + 1013904223) >>> 0;
-    return bloodSeed / 4294967296;
-}
+const rings = [];
+const dust = [];
+const flashes = [];
+const freeDrops = [];
+const freeSparks = [];
+const freeMarks = [];
+const freeRings = [];
+const freeDust = [];
+const ringMats = new Map();
+const sparkMats = new Map();
+let dropMesh, markMesh, sparkMesh, ringMesh, dustMesh;
+let lightPool = [];
+
 function ensureBlood() {
     if (dropMesh) return;
-    for (let i = 0; i < DROP_MAX; i++) drops.push({ on: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
-    for (let i = 0; i < MARK_MAX; i++) marks.push({ on: 0, x: 0, y: 0, z: 0, s: 0.2 });
-    dropMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 5, 4), new THREE.MeshBasicMaterial({ color: 0x7a1822, toneMapped: false }), DROP_MAX);
-    markMesh = new THREE.InstancedMesh(
-        new THREE.CircleGeometry(0.7, 8),
-        new THREE.MeshBasicMaterial({ color: 0x5c1018, toneMapped: false, transparent: true, opacity: 0.82, depthWrite: false, side: THREE.DoubleSide }),
-        MARK_MAX
-    );
-    dropMesh.frustumCulled = markMesh.frustumCulled = false;
-    dropMesh.count = markMesh.count = 0;
-    scene.add(dropMesh);
-    scene.add(markMesh);
-    bloodDummy = new THREE.Object3D();
+    dropMesh = B().MeshBuilder.CreateSphere('blood', { diameter: 0.11, segments: 4 }, scene);
+    const mat = new (B().StandardMaterial)('bloodMat', scene);
+    mat.disableLighting = true;
+    mat.emissiveColor = new (B().Color3)(0.28, 0.0, 0.015);
+    dropMesh.material = mat;
+    dropMesh.isVisible = false;
+    markMesh = B().MeshBuilder.CreateDisc('mark', { radius: 0.45, tessellation: 12 }, scene);
+    markMesh.rotation.x = Math.PI / 2;
+    const mm = new (B().StandardMaterial)('markMat', scene);
+    mm.disableLighting = true;
+    mm.emissiveColor = new (B().Color3)(0.22, 0.0, 0.012);
+    mm.alpha = 0.85;
+    markMesh.material = mm;
+    markMesh.isVisible = false;
+    sparkMesh = B().MeshBuilder.CreateSphere('spark', { diameter: 0.06, segments: 3 }, scene);
+    const sm = new (B().StandardMaterial)('sparkMat', scene);
+    sm.disableLighting = true;
+    sm.emissiveColor = new (B().Color3)(1, 0.78, 0.32);
+    sparkMesh.material = sm;
+    sparkMesh.isVisible = false;
+    dustMesh = B().MeshBuilder.CreateSphere('dust', { diameter: 0.22, segments: 4 }, scene);
+    const dm = new (B().StandardMaterial)('dustMat', scene);
+    dm.disableLighting = true;
+    dm.emissiveColor = new (B().Color3)(0.55, 0.46, 0.32);
+    dm.alpha = 0.42;
+    dustMesh.material = dm;
+    dustMesh.isVisible = false;
+    ringMesh = B().MeshBuilder.CreateTorus('hitRing', { diameter: 0.4, thickness: 0.05, tessellation: 16 }, scene);
+    const rm = new (B().StandardMaterial)('ringMat', scene);
+    rm.disableLighting = true;
+    rm.emissiveColor = new (B().Color3)(0.85, 0.7, 0.32);
+    rm.alpha = 0.8;
+    ringMesh.material = rm;
+    ringMesh.isVisible = false;
 }
-function spillMark(x, z, size) {
-    const m = marks[markCursor];
-    markCursor = (markCursor + 1) % MARK_MAX;
-    m.on = 1;
-    m.x = x;
-    m.z = z;
-    m.s = size;
-    m.y = getTerrainHeight(x, z) + 0.035;
+
+function take(pool, source, name) {
+    const mesh = pool.pop() || source.createInstance(name);
+    mesh.setEnabled(true);
+    mesh.isVisible = true;
+    return mesh;
 }
-export function spawnBlood(pos, heavy) {
-    if (G.bloodOn === false || !pos) return;
-    ensureBlood();
-    const n = heavy ? 4 : 2;
-    for (let i = 0; i < n; i++) {
-        const d = drops[dropCursor];
-        dropCursor = (dropCursor + 1) % DROP_MAX;
-        d.on = 1;
-        d.x = pos.x + (bloodRand() - 0.5) * 0.22;
-        d.y = pos.y + 0.05;
-        d.z = pos.z + (bloodRand() - 0.5) * 0.22;
-        d.vx = (bloodRand() - 0.5) * 1.2;
-        d.vy = 0.8 + bloodRand();
-        d.vz = (bloodRand() - 0.5) * 1.2;
-        d.life = 0.5;
+
+function give(pool, mesh) {
+    mesh.setEnabled(false);
+    mesh.isVisible = false;
+    pool.push(mesh);
+}
+
+function bloodScale() {
+    if (G.bloodLevel === 'off' || G.bloodOn === false) return 0;
+    if (G.bloodLevel === 'low') return 0.4;
+    return 1;
+}
+function dropCap() {
+    return G.quality === 0 ? 5 : G.quality === 1 ? 9 : 14;
+}
+function markCap() {
+    return G.quality === 0 ? 6 : G.quality === 1 ? 10 : 16;
+}
+function placeMark(pos, scale, life, parent) {
+    const mark = freeMarks.pop() || markMesh.createInstance('pool');
+    mark.setEnabled(true);
+    mark.isVisible = true;
+    mark.visibility = 0.92;
+    mark.scaling.setAll(scale);
+    if (parent) {
+        mark.parent = parent;
+        mark.position.set((Math.random() - 0.5) * 0.18, 1.05 + Math.random() * 0.35, 0.22);
+        mark.rotation.x = 0;
+    } else {
+        mark.parent = null;
+        mark.rotation.x = Math.PI / 2;
+        mark.position.set(pos.x, getTerrainHeight(pos.x, pos.z) + 0.03, pos.z);
     }
-    spillMark(pos.x, pos.z, heavy ? 0.7 : 0.45);
+    marks.push({ mesh: mark, life, max: life });
+    if (marks.length > markCap()) {
+        const old = marks.shift();
+        old.mesh.parent = null;
+        give(freeMarks, old.mesh);
+    }
 }
-export function spawnBloodPool(x, z) {
-    if (G.bloodOn === false) return;
+export function spawnBlood(pos, heavy, extra = {}) {
+    const scale = bloodScale();
+    if (!scale) return;
     ensureBlood();
-    spillMark(x, z, 1.05);
+    const dmg = extra.dmg || (heavy ? 22 : 12);
+    let n = 2 + dmg * 0.18;
+    if (extra.signature) n *= 1.35;
+    if (extra.surge) n *= 1.55;
+    if (extra.kill) n *= 1.75;
+    n = Math.min(dropCap(), Math.max(1, Math.round(n * scale * (G.fxScale || 1))));
+    const dir = extra.dir || { x: 0, y: 0.2, z: 1 };
+    const spray = 2.4 + Math.min(4, dmg * 0.08) + (extra.kill ? 1.4 : 0);
+    for (let i = 0; i < n; i++) {
+        const bit = take(freeDrops, dropMesh, 'drop');
+        bit.material = dropMesh.material;
+        bit.position.set(pos.x, pos.y || 1.2, pos.z);
+        drops.push({
+            mesh: bit,
+            spark: false,
+            life: 0.85,
+            vx: dir.x * spray + (Math.random() - 0.5) * 1.6,
+            vy: Math.max(0.4, dir.y * spray) + 1.1 + Math.random(),
+            vz: dir.z * spray + (Math.random() - 0.5) * 1.6
+        });
+    }
+    const armor = extra.victim?.root;
+    if (armor && scale > 0.5) placeMark(pos, extra.kill ? 0.42 : 0.28, extra.kill ? 6.5 : 4.4, armor);
+}
+
+export function spawnBloodPool(pos) {
+    spawnBlood(pos, false);
 }
 export function clearBlood() {
-    for (const d of drops) d.on = 0;
-    for (const m of marks) m.on = 0;
+    for (const d of drops) give(d.spark ? freeSparks : freeDrops, d.mesh);
+    for (const m of marks) {
+        m.mesh.parent = null;
+        give(freeMarks, m.mesh);
+    }
+    for (const r of rings) give(freeRings, r.mesh);
+    for (const d of dust) give(freeDust, d.mesh);
+    drops.length = 0;
+    marks.length = 0;
+    rings.length = 0;
+    dust.length = 0;
+    for (const flash of flashes) flash.life = 0;
 }
 export function updateBlood(dt) {
-    if (!dropMesh) return;
-    const show = G.bloodOn !== false;
-    dropMesh.visible = markMesh.visible = show;
-    if (!show) return;
-    const dummy = bloodDummy;
-    let count = 0;
-    for (let i = 0; i < DROP_MAX; i++) {
+    for (let i = drops.length - 1; i >= 0; i--) {
         const d = drops[i];
-        if (!d.on) continue;
         d.life -= dt;
-        d.vy -= 8 * dt;
-        d.x += d.vx * dt;
-        d.y += d.vy * dt;
-        d.z += d.vz * dt;
-        if (d.y <= getTerrainHeight(d.x, d.z) + 0.06 || d.life <= 0) {
-            if (d.life > 0) spillMark(d.x, d.z, 0.28);
-            d.on = 0;
+        d.vy -= 9 * dt;
+        d.mesh.position.x += d.vx * dt;
+        d.mesh.position.y += d.vy * dt;
+        d.mesh.position.z += d.vz * dt;
+        if (d.spark) d.mesh.visibility = Math.max(0, d.life / 0.28);
+        const ground = getTerrainHeight(d.mesh.position.x, d.mesh.position.z) + 0.04;
+        if (!d.spark && d.mesh.position.y <= ground) {
+            placeMark(d.mesh.position, 0.22 + Math.random() * 0.16, 4.8, null);
+            give(freeDrops, d.mesh);
+            drops.splice(i, 1);
             continue;
         }
-        dummy.position.set(d.x, d.y, d.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(0.7 + d.life);
-        dummy.updateMatrix();
-        dropMesh.setMatrixAt(count++, dummy.matrix);
+        if (d.life <= 0) {
+            give(d.spark ? freeSparks : freeDrops, d.mesh);
+            drops.splice(i, 1);
+        }
     }
-    dropMesh.count = count;
-    dropMesh.instanceMatrix.needsUpdate = true;
-    count = 0;
-    for (let i = 0; i < MARK_MAX; i++) {
+    for (let i = marks.length - 1; i >= 0; i--) {
         const m = marks[i];
-        if (!m.on) continue;
-        dummy.position.set(m.x, m.y, m.z);
-        dummy.rotation.set(-Math.PI / 2, 0, 0);
-        dummy.scale.setScalar(m.s);
-        dummy.updateMatrix();
-        markMesh.setMatrixAt(count++, dummy.matrix);
+        m.life -= dt;
+        m.mesh.visibility = Math.max(0, m.life / m.max);
+        if (m.life <= 0) {
+            m.mesh.parent = null;
+            give(freeMarks, m.mesh);
+            marks.splice(i, 1);
+        }
     }
-    markMesh.count = count;
-    markMesh.instanceMatrix.needsUpdate = true;
+    for (let i = dust.length - 1; i >= 0; i--) {
+        const d = dust[i];
+        d.life -= dt;
+        d.mesh.position.x += d.vx * dt;
+        d.mesh.position.y += d.vy * dt;
+        d.mesh.position.z += d.vz * dt;
+        d.vy -= 0.4 * dt;
+        const grow = 1 + (1 - d.life / d.max) * 1.4;
+        d.mesh.scaling.setAll(grow);
+        d.mesh.visibility = Math.max(0, d.life / d.max) * 0.7;
+        if (d.life <= 0) {
+            give(freeDust, d.mesh);
+            dust.splice(i, 1);
+        }
+    }
+    for (let i = flashes.length - 1; i >= 0; i--) {
+        const flash = flashes[i];
+        flash.life -= dt;
+        flash.light.intensity = Math.max(0, flash.peak * (flash.life / flash.max));
+        if (flash.life <= 0) {
+            flash.light.setEnabled(false);
+            flashes.splice(i, 1);
+        }
+    }
+    for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i];
+        r.life -= dt;
+        const s = 1 + (1 - r.life / r.max) * r.scale;
+        r.mesh.scaling.setAll(s);
+        r.mesh.visibility = Math.max(0, r.life / r.max);
+        if (r.life <= 0) {
+            give(freeRings, r.mesh);
+            rings.splice(i, 1);
+        }
+    }
+}
+function sparkMaterial(hex) {
+    let mat = sparkMats.get(hex);
+    if (!mat) {
+        mat = sparkMesh.material.clone('spark' + hex);
+        mat.emissiveColor = new (B().Color3)(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
+        sparkMats.set(hex, mat);
+    }
+    return mat;
+}
+function flashAt(pos, hex, peak) {
+    const cap = G.quality === 0 ? 2 : G.quality === 1 ? 3 : 5;
+    while (lightPool.length < cap) {
+        const light = new (B().PointLight)('sparkLight' + lightPool.length, new (B().Vector3)(0, 1, 0), scene);
+        light.range = 6.5;
+        light.intensity = 0;
+        light.shadowEnabled = false;
+        light.setEnabled(false);
+        lightPool.push(light);
+    }
+    const light = lightPool.find(l => !l.isEnabled()) || lightPool[0];
+    light.position.set(pos.x, (pos.y || 1) + 0.15, pos.z);
+    light.diffuse = new (B().Color3)(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
+    light.setEnabled(true);
+    const life = 0.11 + Math.min(0.08, peak * 0.02);
+    flashes.push({ light, life, max: life, peak });
+    light.intensity = peak;
+}
+export function spawnSparks(pos, color, count, speed = 7, dir = null) {
+    ensureBlood();
+    const cap = G.quality === 0 ? 6 : G.quality === 1 ? 10 : 16;
+    const n = Math.min(Math.round((count || 6) * (G.fxScale || 1)), cap);
+    const hex = color ?? 0xffcc66;
+    const mat = sparkMaterial(hex);
+    const dx = dir?.x || 0,
+        dy = dir?.y || 0.35,
+        dz = dir?.z || 0;
+    const spray = Math.max(3, speed || 7);
+    for (let i = 0; i < n; i++) {
+        const bit = take(freeSparks, sparkMesh, 'spark');
+        bit.material = mat;
+        bit.visibility = 1;
+        bit.position.set(pos.x, pos.y || 1.2, pos.z);
+        const spread = 0.55;
+        drops.push({
+            mesh: bit,
+            spark: true,
+            life: 0.22 + Math.random() * 0.12,
+            vx: dx * spray + (Math.random() - 0.5) * spray * spread,
+            vy: dy * spray + 1.2 + Math.random() * spray * 0.35,
+            vz: dz * spray + (Math.random() - 0.5) * spray * spread
+        });
+    }
+    if (n > 0) flashAt(pos, hex, 1.4 + n * 0.18);
+}
+const debris = [];
+const freeDebris = [];
+let debrisMesh;
+export function spawnDebris(pos, kind) {
+    ensureBlood();
+    if (!debrisMesh) {
+        debrisMesh = B().MeshBuilder.CreateBox('debris', { width: 0.16, height: 0.1, depth: 0.04 }, scene);
+        const mat = new (B().StandardMaterial)('debrisMat', scene);
+        mat.diffuseColor = new (B().Color3)(0.35, 0.32, 0.28);
+        debrisMesh.material = mat;
+        debrisMesh.isVisible = false;
+    }
+    const n = kind === 'helmet' ? 1 : G.quality === 0 ? 3 : 5;
+    for (let i = 0; i < n; i++) {
+        const bit = freeDebris.pop() || debrisMesh.createInstance('bit');
+        bit.setEnabled(true);
+        bit.isVisible = true;
+        bit.scaling.setAll(kind === 'helmet' ? 1.8 : 1);
+        bit.position.set(pos.x, (pos.y || 0) + (kind === 'helmet' ? 1.7 : 1.15), pos.z);
+        debris.push({
+            mesh: bit,
+            life: 1.6,
+            vx: (Math.random() - 0.5) * 3.2,
+            vy: 2.4 + Math.random() * 1.6,
+            vz: (Math.random() - 0.5) * 3.2,
+            spin: (Math.random() - 0.5) * 8
+        });
+    }
+}
+export function updateDebris(dt) {
+    for (let i = debris.length - 1; i >= 0; i--) {
+        const d = debris[i];
+        d.life -= dt;
+        d.vy -= 9 * dt;
+        d.mesh.position.x += d.vx * dt;
+        d.mesh.position.y += d.vy * dt;
+        d.mesh.position.z += d.vz * dt;
+        d.mesh.rotation.x += d.spin * dt;
+        d.mesh.rotation.z += d.spin * 0.6 * dt;
+        const ground = getTerrainHeight(d.mesh.position.x, d.mesh.position.z) + 0.05;
+        if (d.mesh.position.y < ground) {
+            d.mesh.position.y = ground;
+            d.vy *= -0.25;
+            d.vx *= 0.6;
+            d.vz *= 0.6;
+        }
+        if (d.life <= 0) {
+            d.mesh.setEnabled(false);
+            d.mesh.isVisible = false;
+            freeDebris.push(d.mesh);
+            debris.splice(i, 1);
+        }
+    }
+}
+export function spawnDust(pos, strength = 1, dir = null) {
+    ensureBlood();
+    const cap = G.quality === 0 ? 4 : G.quality === 1 ? 7 : 10;
+    const n = Math.min(cap, Math.max(1, Math.round(strength * (G.quality === 0 ? 1 : 2))));
+    for (let i = 0; i < n; i++) {
+        const bit = take(freeDust, dustMesh, 'dust');
+        bit.visibility = 0.65;
+        bit.scaling.setAll(0.7 + strength * 0.25);
+        bit.position.set(pos.x + (Math.random() - 0.5) * 0.3, getTerrainHeight(pos.x, pos.z) + 0.08, pos.z + (Math.random() - 0.5) * 0.3);
+        dust.push({
+            mesh: bit,
+            life: 0.38 + strength * 0.12,
+            max: 0.5,
+            vx: (dir?.x || 0) * 0.35 + (Math.random() - 0.5) * 0.8,
+            vy: 0.35 + Math.random() * 0.4,
+            vz: (dir?.z || 0) * 0.35 + (Math.random() - 0.5) * 0.8
+        });
+    }
+    if (dust.length > cap * 3) give(freeDust, dust.shift().mesh);
+}
+export function spawnEffekseerRing(pos, color, scale) {
+    ensureBlood();
+    const mesh = freeRings.pop() || ringMesh.createInstance('ring');
+    mesh.setEnabled(true);
+    mesh.isVisible = true;
+    mesh.position.set(pos.x, (pos.y || 1) + 0.2, pos.z);
+    mesh.rotation.x = Math.PI / 2;
+    mesh.scaling.setAll(1);
+    mesh.visibility = 1;
+    if (color) {
+        let mat = ringMats.get(color);
+        if (!mat) {
+            mat = ringMesh.material.clone('ringMat' + color);
+            mat.emissiveColor = new (B().Color3)(((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255);
+            ringMats.set(color, mat);
+        }
+        mesh.material = mat;
+    } else mesh.material = ringMesh.material;
+    rings.push({ mesh, life: 0.28, max: 0.28, scale: scale || 2.4 });
+}
+export function spawnSandRipple(x, z) {
+    sandRipples.push({ x, z, life: 1 });
+    if (sandRipples.length > 8) sandRipples.shift();
+}
+export function drawSparks() {}
+export function releaseSpark() {}
+export const particles = [];
+export const effekseerRings = [];
+
+export function setup1() {
+    ensureBlood();
 }

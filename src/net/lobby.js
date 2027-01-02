@@ -4,8 +4,9 @@ import { flush } from './profile.js';
 import { setSelfId } from './transport.js';
 import { showRecovery } from '../ui/account.js';
 import { voice, voiceRoute } from '../audio/voice.js';
+import { G } from '../core/shared.js';
 import { $, store } from '../core/storage.js';
-import { hideResult, startDemo } from '../match/match.js';
+import { abandonMatch, hideResult, startDemo } from '../match/match.js';
 import { capOf } from '../match/state.js';
 import { cleanName, net, netFail, netMsg, num, send } from './common.js';
 import { utf8 } from './mqtt.js';
@@ -179,8 +180,11 @@ export function mmStop() {
 }
 export function retryCode() {
     const opts = { mode: net.homeMode, random: net.random, order: net.preOrder };
+    const room = net.room;
     leaveRoom(true, true);
-    enterRoom(newCode(), true, opts);
+    Promise.resolve(room?.leave?.())
+        .catch(() => {})
+        .then(() => enterRoom(newCode(), true, opts));
 }
 export async function enterRoom(code, create, opts) {
     if (entering || !net.api) return;
@@ -213,7 +217,7 @@ export async function enterRoom(code, create, opts) {
             preOrder: o.order && o.order.length ? o.order.slice() : []
         });
         if (o.mode) net.homeMode = o.mode;
-        send({ name: net.name, roster: null, g: null, k: null, ev: null, want: null });
+        send({ name: net.name, creating: !!create, roster: null, g: null, k: null, ev: null, want: null });
         net.unsub = [
             room.onPeers(onRoomPeers, e => {
                 netFail(e);
@@ -231,6 +235,7 @@ export function leaveRoom(keepMsg, keepRecord) {
     if (!room) return;
     net.unsub.forEach(f => f());
     const was = net.live;
+    if (was && G.phase !== 'over') abandonMatch('quit');
     if (was) {
         voice.stop();
         try {

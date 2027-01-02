@@ -11,17 +11,21 @@ const profile = extra =>
         draws: 0,
         bought: [],
         kept: [],
-        look: { skin: 'guard', cloth: null, cloth2: null, metal: null },
+        look: { skin: 'guard', cloth: null, cloth2: null, metal: null, knight: 'plate', plume: 'crimson' },
         loadout: { weapon: 'longsword', shield: 'none' },
         ...extra
     });
 
-test('online players see the other knight map skin and rank pieces', { timeout: 180000 }, async () => {
+test('online players see the other knight body, plume and map skin', { timeout: 180000 }, async () => {
     const srv = await startServer();
     const host = await openPlayer(srv, {
         storage: {
             'arena-quality': '0',
-            'arena-profile': profile({ rank: 14, bought: ['skin:desert'], look: { skin: 'desert', cloth: null, cloth2: null, metal: null } })
+            'arena-profile': profile({
+                rank: 14,
+                bought: ['skin:desert'],
+                look: { skin: 'desert', cloth: null, cloth2: null, metal: 'bronze', knight: 'black', plume: 'gold' }
+            })
         }
     });
     const guest = await openPlayer(srv);
@@ -32,14 +36,15 @@ test('online players see the other knight map skin and rank pieces', { timeout: 
         await startMatch([host, guest]);
         const seen = await guest.t(`(() => {
             const foe = fighters.find(f => f !== player);
-            return { skin: foe.lookKey, pad: foe.arms[0].pad.scale.x, plume: foe.plume.scale.x, rank: foe.rank, helmet: foe.helmetExtra ? foe.helmetExtra.children.length : 0, cape: !!foe.cape };
+            return { skin: foe.lookKey, knight: foe.knightId, rank: foe.rank, cape: !!foe.cape, plume: foe.plume?.scale?.x || 0 };
         })()`);
         assert.match(seen.skin, /desert/);
+        assert.match(seen.skin, /black/);
+        assert.match(seen.skin, /gold/);
+        assert.equal(seen.knight, 'black');
         assert.equal(seen.cape, false);
-        assert.ok(seen.pad >= 1.12, 'major crest');
         assert.equal(seen.rank, 14);
         assert.ok(seen.plume >= 1.45, 'colonel plume');
-        assert.ok(seen.helmet >= 1, 'desert turban');
         assert.deepEqual(host.errors.concat(guest.errors), []);
     } finally {
         await closeAll([host, guest]);

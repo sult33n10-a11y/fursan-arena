@@ -1,5 +1,5 @@
 import { record } from '../net/profile.js';
-// Training round (specification 4.5): eight steps against an opponent who cannot take you down.
+// Training round: movement, strikes, counters, signature, stamina and the low-HP strike.
 import { G } from '../core/shared.js';
 import { $, store } from '../core/storage.js';
 import { angDiff } from '../core/math.js';
@@ -10,12 +10,15 @@ import { leaveToMain } from '../net/sync.js';
 export const STEPS = [
     { text: 'تحرّك بعصا التحكم واقترب من خصمك', need: { near: 1 } },
     { text: 'أصبه بضربة جانبية وفوقية وطعنة', need: { slash: 1, overhead: 1, thrust: 1 } },
-    { text: 'أبقِ زر الضربة مضغوطاً وأصبه بضربة ثقيلة', need: { heavy: 1 } },
-    { text: 'اصدد ضربة، ثم 3 صدّات مثالية: اضغط صد قبل وصولها مباشرة', need: { guard: 1, perfect: 3 }, attacks: true },
-    { text: 'بعد الصد المثالي اضرب فوراً: ضربة مرتدة مرتين', need: { riposte: 2 }, attacks: true },
+    { text: 'المس الزر لضربة خفيفة، ثم أبقه مضغوطاً لحظة لضربة ثقيلة', need: { heavy: 1 } },
+    { text: 'الجانبية تُتفادى بالانحناء، والطعنة بالصد، والفوقية بالمراوغة. أتقن التوقيت 3 مرات', need: { guard: 1, perfect: 3 }, attacks: true },
+    { text: 'بعد التوقيت المثالي اضرب فوراً: ضربة مرتدة مرتين', need: { riposte: 2 }, attacks: true },
     { text: 'أثناء تجهيز ضربتك اضغط ضربة أخرى لتبديلها، مرتين', need: { morph: 2 } },
     { text: 'وأنت في وضع الصد اضرب بنفس نوع ضربته: هجوم مضاد', need: { counter: 1 }, attacks: true },
-    { text: 'تفادَ ضربته، ثم استخدم الضمادة', need: { dodge: 1, bandage: 1 }, attacks: true }
+    { text: 'تفادَ ضربته، ثم استخدم الضمادة', need: { dodge: 1, bandage: 1 }, attacks: true },
+    { text: 'أصب بضربة السلاح المميزة', need: { signature: 1 } },
+    { text: 'اضرب حتى تنخفض اللياقة، ثم انتظر حتى تعود', need: { stamina: 1 } },
+    { text: 'عندما تنخفض صحتك، وجّه ضربة العودة الحمراء', need: { surge: 1 } }
 ];
 
 function draw() {
@@ -32,6 +35,10 @@ function begin(step) {
     if (STEPS[step].need.bandage && G.player) {
         G.player.hp = 60;
         G.player.bandages = 1;
+    }
+    if (STEPS[step].need.surge && G.player) {
+        G.player.hp = 28;
+        G.player.surgeUsed = false;
     }
     draw();
 }
@@ -76,8 +83,11 @@ export function trainerThink(k, dt) {
     k.target = me;
     k.hp = 100;
     k.stam = 100;
-    me.hp = Math.max(me.hp, 30);
-    me.stam = Math.max(me.stam, 45);
+    me.hp = Math.max(me.hp, STEPS[t.step].need.surge ? 20 : 30);
+    if (STEPS[t.step].need.stamina) {
+        if (me.stam < 40) t.spent = true;
+        if (t.spent && me.stam > 70) trainingEvent('stamina');
+    } else me.stam = Math.max(me.stam, 45);
     const dx = me.pos.x - k.pos.x,
         dz = me.pos.z - k.pos.z,
         dist = Math.hypot(dx, dz) || 1;

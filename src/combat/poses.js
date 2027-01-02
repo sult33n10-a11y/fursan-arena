@@ -1,4 +1,5 @@
 import { clamp, lerp } from '../core/math.js';
+import { Vector3 } from '../core/vec.js';
 
 export let UP, DOWN, pose, mirror, rightSwing, POSES, ikDir, ikPole, ikMid, ikEnd, ikTmp;
 
@@ -26,11 +27,11 @@ export function solveLimb(upper, lower, from, target, l1, l2, pole) {
 }
 
 export function setup1() {
-    UP = new THREE.Vector3(0, 1, 0);
-    DOWN = new THREE.Vector3(0, -1, 0);
+    UP = new Vector3(0, 1, 0);
+    DOWN = new Vector3(0, -1, 0);
 
     // وضعيات السيف في فضاء الجذع: p موضع القبضة، d اتجاه النصل، tw لفّ الجذع، ln ميله
-    pose = (p, d, tw = 0, ln = 0) => ({ p: new THREE.Vector3(...p), d: new THREE.Vector3(...d).normalize(), tw, ln });
+    pose = (p, d, tw = 0, ln = 0) => ({ p: new Vector3(...p), d: new Vector3(...d).normalize(), tw, ln });
     mirror = a => pose([-a.p.x, a.p.y, a.p.z], [-a.d.x, a.d.y, a.d.z], -a.tw, a.ln);
     rightSwing = {
         wind: pose([-0.58, 0.7, -0.36], [-0.95, 0.22, -0.55], -1.15, -0.08), // خلف الكتف، واضح من بعيد
@@ -40,7 +41,6 @@ export function setup1() {
     POSES = {
         guard: pose([-0.22, 0.0, 0.5], [0.48, 0.22, 0.76], -0.48, 0.3),
         parry: pose([-0.16, 0.38, 0.52], [0.9, 0.42, 0.1], 0, -0.03),
-        crouch: pose([-0.16, -0.06, 0.26], [0.32, 0.02, 0.68], 0.06, 0.1),
         hit: pose([-0.36, 0.08, 0.26], [-0.62, 0.15, 0.7], 0.35, -0.22),
         hitSide: pose([0.48, 0.08, 0.16], [0.92, 0.05, 0.15], 0.85, 0.08),
         hitOver: pose([-0.06, -0.22, 0.18], [0.05, -0.35, 0.85], 0.04, 0.72),
@@ -62,9 +62,9 @@ export function setup1() {
     };
 
     // عظمة ثنائية بحل IK تحليلي (تُستخدم للذراعين والساقين)
-    ikDir = new THREE.Vector3();
-    ikPole = new THREE.Vector3();
-    ikMid = new THREE.Vector3();
-    ikEnd = new THREE.Vector3();
-    ikTmp = new THREE.Vector3();
+    ikDir = new Vector3();
+    ikPole = new Vector3();
+    ikMid = new Vector3();
+    ikEnd = new Vector3();
+    ikTmp = new Vector3();
 }

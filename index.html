@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>ساحة الفرسان | Fursan Arena 3D</title>
     <meta name="theme-color" content="#1c1206">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob: mediastream:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob: mediastream:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'self'">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,8 +16,10 @@
     <meta name="claude:search" content="لعبة قتال سيوف ثلاثية الأبعاد بالعربية للجوال والمتصفح (3D sword fighting game). مبارزة 1 ضد 1 ضد الكمبيوتر أو أونلاين مع أصدقائك (1 ضد 1، 2 ضد 2، حر للجميع) في ساحة من القرون الوسطى، بضربات من أربعة اتجاهات وصد وتفادٍ. Medieval knight duel arena with touch controls and online multiplayer rooms.">
     <!-- Tailwind (أنماط مبنية مسبقاً) -->
     <link rel="stylesheet" href="src/ui/styles.css">
-    <!-- Three.js r128 -->
-    <script src="three.min.js"></script>
+    <!-- Babylon.js 9.40.0 and the glTF loader, vendored -->
+    <script src="babylon.js"></script>
+    <script src="babylonjs.loaders.min.js"></script>
+    <script src="assets/knights/meshopt_decoder.js"></script>
     <!-- Google Fonts: Tajawal & Cinzel -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +40,14 @@
     <div id="screen-flash" class="fixed inset-0 pointer-events-none opacity-0 transition-opacity duration-150 z-10"></div>
 
     <div id="map-load" class="hidden" role="status"><span>تحميل الخريطة</span><i id="map-load-bar"></i></div>
+    <div id="rotate-guard" class="hidden" role="dialog" aria-modal="true">
+        <div>
+            <strong>أدر الجهاز</strong>
+            <p>ساحة الفرسان تُلعب بالعرض على الهاتف. الأجهزة اللوحية تعمل بالطول والعرض.</p>
+        </div>
+    </div>
     <div id="low-hp" aria-hidden="true"></div>
+    <p id="killcam-note" class="hidden" role="status">إعادة الضربة القاضية — المس للتخطي</p>
     <div id="surge-mark" class="hidden" aria-hidden="true"></div>
     <div id="hit-arc" aria-hidden="true"></div>
 
@@ -270,6 +279,7 @@
             </svg>
             <h2 id="tw-champ" class="gold-text"></h2>
             <p id="tw-title">بطل بطولة الساحة</p>
+            <p id="tw-prize" class="text-amber-100 text-sm"></p>
             <button id="tw-record" class="gold">السجل</button>
             <button id="tw-close">القائمة</button>
         </div>
@@ -286,7 +296,9 @@
             <p class="text-sm sm:text-base text-amber-100/80 mb-6 leading-relaxed">
                 قتال فرسان تكتيكي: اقرأ اتجاه ضربات الخصم، اصد في التوقيت المثالي لإطلاق الشرار، وافرض إيقاعك!
             </p>
+            <p class="text-xs text-amber-100/70 mb-4">نماذج الفرسان: vinish.dev، رخصة CC BY 4.0. عُدّلت بإزالة الدروع والأسلحة المدمجة.</p>
 
+            <button id="btn-play" class="w-full mb-3 py-4 rounded-2xl font-black text-stone-950 bg-gradient-to-b from-amber-300 to-amber-500 cursor-pointer text-xl">العب</button>
             <button id="btn-resume" class="hidden w-full mb-3 py-3 rounded-xl font-black text-stone-950 bg-gradient-to-b from-amber-300 to-amber-500 cursor-pointer">متابعة المباراة</button>
             <p id="menu-live-note" class="hidden">المباراة مستمرة أثناء فتح القائمة</p>
             <div id="voice-people" class="hidden"></div>
@@ -298,12 +310,17 @@
                     <div class="text-lg font-black text-amber-200 group-hover:text-white">1 ضد 1 ضد الفارس الآلي</div>
                     <div class="text-xs text-amber-100/70 mt-1">مبارزة مباشرة ضد الحاسوب لاختبار مهارة الصد</div>
                 </button>
+                <button id="select-4v4" class="group rounded-2xl p-3 border border-amber-400/50 bg-stone-950/70 cursor-pointer">
+                    <div class="text-base font-black text-amber-200">4 ضد 4 ضد الفرسان الآليين</div>
+                </button>
+                <button id="select-ffa" class="group rounded-2xl p-3 border border-amber-400/50 bg-stone-950/70 cursor-pointer">
+                    <div class="text-base font-black text-amber-200">حر للجميع، 6 فرسان</div>
+                </button>
             </div>
 
                         <button id="btn-update" class="hidden w-full mb-3 rounded-xl font-bold cursor-pointer">تحديث: نسخة جديدة جاهزة</button>
             <div id="map-pick" role="group" aria-label="الخريطة"></div>
             <p id="map-line" class="text-xs mb-2"></p>
-            <label class="block text-xs mb-3"><input id="map-effects" type="checkbox"> تأثيرات الخريطة</label>
             <button id="btn-profile" class="w-full mb-3 rounded-xl font-bold cursor-pointer">الرتبة والسجل</button>
             <button id="btn-gear" class="w-full mb-3 rounded-xl font-bold cursor-pointer">العتاد والمظهر</button>
             <button id="btn-social" class="hidden w-full mb-3 rounded-xl font-bold cursor-pointer">حسابي وأصدقائي</button>
@@ -342,6 +359,7 @@
             <button id="btn-fps">عرض FPS: مغلق</button>
             <button id="btn-shake">اهتزاز الشاشة: يعمل</button>
             <button id="btn-blood">الدم: يعمل</button>
+            <button id="btn-haptics">الاهتزاز: يعمل</button>
             <details id="pad-section">
                 <summary>يد التحكم</summary>
                 <div id="pad-map"></div>
@@ -355,7 +373,7 @@
             <p id="net-msg" role="status"></p>
             <div id="net-home">
                 <label>اسمك<input id="net-name" maxlength="14" autocomplete="off" placeholder="فارس"></label>
-                <div class="diff-row"><button data-homemode="1" aria-pressed="true">1 ضد 1</button><button data-homemode="2" aria-pressed="false">2 ضد 2</button><button data-homemode="3" aria-pressed="false">حر للجميع (حتى 6 فرسان)<small style="display:block">آخر فارس واقف يفوز</small></button></div>
+                <div class="diff-row"><button data-homemode="1" aria-pressed="true">1 ضد 1</button><button data-homemode="2" aria-pressed="false">2 ضد 2</button><button data-homemode="4" aria-pressed="false">4 ضد 4</button><button data-homemode="3" aria-pressed="false">حر للجميع (حتى 6 فرسان)<small style="display:block">آخر فارس واقف يفوز</small></button></div>
                 <div class="two"><button id="net-code-btn" class="gold">غرفة برمز</button><button id="net-random-btn" class="gold">لاعبين عشوائيين</button></div>
                 <div id="net-code-area" class="hidden">
                     <button id="net-create" class="gold">إنشاء غرفة</button>
@@ -455,6 +473,8 @@
                 <div id="gear-bars"></div>
                 <p id="gear-trait" class="hint"></p>
             </section>
+            <section><h3>الفرسان</h3><div class="row" id="gear-knights"></div></section>
+            <section><h3>لون الريشة</h3><div class="row" id="gear-plumes"></div></section>
             <section><h3>الأزياء</h3><div class="row" id="gear-skins"></div></section>
             <section>
                 <h3>الألوان: القماش الأساسي، الثانوي، المعدن</h3>
@@ -463,6 +483,7 @@
                 <div class="row" id="gear-metal"></div>
                 <label><input id="gear-teams" type="checkbox"> ألوان فرق واضحة (كل الخصوم بلون واحد عندي)</label>
             </section>
+            <section><h3>احتفال النصر</h3><div class="row" id="gear-celebrations"></div></section>
             <section><h3>الأطقم المحفوظة</h3><div class="row" id="gear-sets"></div></section>
             <div class="row"><button id="gear-random">عشوائي</button></div>
         </div>
@@ -522,7 +543,8 @@
             <div id="result-icon" class="text-5xl mb-2">🏆</div>
             <p id="result-kicker">ساحة الفرسان</p>
             <h2 id="result-title" class="text-3xl sm:text-4xl font-black gold-text mb-2">انتصار!</h2>
-            <p id="result-subtitle" class="text-amber-100/80 text-sm mb-6">أثبتّ جدارتك في الحلبة.</p>
+            <p id="result-subtitle" class="text-amber-100/80 text-sm mb-2">أثبتّ جدارتك في الحلبة.</p>
+            <p id="result-reward" class="text-amber-200 text-sm mb-6"></p>
             <div class="flex flex-col sm:flex-row gap-3 justify-center">
                 <button id="btn-rematch" class="flex-1 py-3 px-5 rounded-xl font-black text-stone-950 bg-gradient-to-b from-amber-300 to-amber-500 hover:from-amber-200 hover:to-amber-400 shadow-lg cursor-pointer transition">
                     جولة جديدة ⚔️

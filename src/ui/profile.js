@@ -85,7 +85,7 @@ function draw() {
         p = server ? { ...local, ...server.me } : publicProfile(local),
         list = (server ? server.list : local.history).filter(m => filter === 'all' || (filter === 'online') === !!m.online);
     const rank = p.rank || 1;
-    $('rank-name').textContent = `${emblem(rank)} ${RANKS[rank - 1].name}`;
+    $('rank-name').textContent = `${emblem(rank)} ${RANKS[rank - 1].name} · ${RANKS[rank - 1].crest}`;
     const next = RANKS[rank];
     $('rank-next').textContent = next
         ? `التالية «${next.name}»: الانتصارات ${p.wins}/${next.wins}${next.need ? ` · ${next.need.text} ${p.progress?.need?.have ?? 0}/${next.need.value}` : ''}`

@@ -1,19 +1,22 @@
 import { count, countStrike } from '../match/record.js';
 import { trainingEvent } from '../match/training.js';
-import { MORPH, blockDrainThisStep, canMorph, crouchAvoids, mayRegen, morphTiming } from './rules.js';
+import { MORPH, blockDrainThisStep, canMorph, counterActive, counterFor, counterPerfect, mayRegen, morphTiming } from './rules.js';
 import { DIFF } from '../ai/ai.js';
 import { outcome, tmpQ, tmpV } from './outcome.js';
 import { breakVoxel, collide, pillarBetween } from './physics.js';
 import { POSES, UP, blendPose, pose } from './poses.js';
 import { angDiff, clamp, lerp, rand } from '../core/math.js';
+import { Quaternion, Vector3 } from '../core/vec.js';
 import { G } from '../core/shared.js';
 import { ATTACK_DATA, BANDAGE, CHARGEABLE, CLASH_CHANCE, HEAVY, PARRY, WALK_SPEED, family, sameKindStrike } from '../data/combat.js';
-import { DEFAULT_LOADOUT, WEAPONS, blockCost, cleanLoadout, guardOf, rawDamage, stopsAtFirst, strikeStats, throughBlock } from '../data/weapons.js';
+import { DEFAULT_LOADOUT, WEAPONS, blockCost, cleanLoadout, gearWeight, guardOf, rawDamage, stopsAtFirst, strikeStats, throughBlock } from '../data/weapons.js';
+import { TUNE } from '../data/tune.js';
 import { moveRemote, netEvent, netHitAttempt } from '../net/sync.js';
-import { MAPS, inStream } from '../data/maps.js';
 import { netBreak } from '../net/sync.js';
 import { LOW_HP, lowHp } from '../data/low-hp.js';
-import { TUNE } from '../data/tune.js';
+import { startKillCam } from '../match/replay.js';
+import { noteGearHit } from './gear.js';
+import { shake } from '../match/state.js';
 import { emit, world } from './hooks.js';
 
 export let TRAIL_N, fighters, Knight;
@@ -40,20 +43,20 @@ export function setup1() {
             this.frozen = false;
             this.net = null;
             this.q = 0;
-            this.pos = new THREE.Vector3();
-            this.vel = new THREE.Vector3();
-            this.push = new THREE.Vector3();
+            this.pos = new Vector3();
+            this.vel = new Vector3();
+            this.push = new Vector3();
             this.moveX = 0;
             this.moveZ = 0;
-            this.quat = new THREE.Quaternion();
+            this.quat = new Quaternion();
             this.yaw = 0;
             this.pose = pose([0, 0, 0.4], [0, 1, 0]);
             this.from = pose([0, 0, 0.4], [0, 1, 0]);
             this.body = 0.86 + (((slot + 3) * 0.17 + (team === 'red' ? 0.2 : 0.05)) % 0.3);
             this.stride = 0;
             this.phase = Math.random() * 6;
-            this.tip = new THREE.Vector3();
-            this.hilt = new THREE.Vector3();
+            this.tip = new Vector3();
+            this.hilt = new Vector3();
             this.loadout = { ...DEFAULT_LOADOUT };
             this.guard = guardOf(this.loadout);
             this.build();
@@ -67,7 +70,18 @@ export function setup1() {
             this.mountWeapon();
         }
         stats(type) {
-            return strikeStats(this.loadout, type);
+            return strikeStats(this.loadout, type, this.attack === type ? !!this.charged : false);
+        }
+        becomeHeavy() {
+            if (this.charged || this.morphed || !this.attack) return;
+            const light = strikeStats(this.loadout, this.attack, false);
+            this.charged = true;
+            const heavy = strikeStats(this.loadout, this.attack, true);
+            this.power *= heavy.dmg / Math.max(0.01, light.dmg);
+            this.dur = Math.max(this.t + 0.14, heavy.wind * (this.swingSpeed || 1));
+            this.spend(Math.max(0, heavy.stam - light.stam));
+            this.glint = 0.32;
+            emit('sfx', { name: 'playWhoosh', args: [0.55, this.pos] });
         }
         reset(x, z, yaw) {
             this.pos.set(x, world.height(x, z), z);
@@ -100,7 +114,13 @@ export function setup1() {
             this.morphed = false;
             this.surge = false;
             this.surgeUsed = false;
-            this.stuck = 0;
+            this.shieldHits = 0;
+            this.helmetHits = 0;
+            this.shieldBroken = false;
+            this.shieldCracked = false;
+            this.helmetOff = false;
+            this.guard = guardOf(this.loadout);
+            this.restoreGear?.();
             this.windStart = 0;
             this.swingSpeed = 1;
             this.glint = 0;
@@ -122,7 +142,6 @@ export function setup1() {
                 parryAt: -1,
                 dashAt: -1,
                 crouchAt: -1,
-                crouchPunish: -1,
                 feintAt: -1,
                 release: 0,
                 stuck: 0,
@@ -176,7 +195,7 @@ export function setup1() {
                 return false;
             }
             if (this.st !== 'idle' && this.st !== 'parry' && !late && !counter) return false;
-            const a = this.stats(type);
+            const a = strikeStats(this.loadout, type, false);
             if (this.stam < a.stam * 0.6) {
                 if (this === G.player && !G.demo) {
                     emit('stamina');
@@ -274,14 +293,15 @@ export function setup1() {
             this.attack = null;
             this.set('dash', this.guard.dash ?? TUNE.dash);
             if (this === G.player && G.training && fighters.some(f => f !== this && (f.st === 'windup' || f.st === 'active'))) trainingEvent('dodge');
-            this.invuln = 0.22;
+            this.invuln = TUNE.counter.dodge.active;
             this.dashX = x;
             this.dashZ = z;
             emit('sfx', { name: 'playWhoosh', args: [0.6, this.pos] });
             emit('ripple', { x: this.pos.x, z: this.pos.z });
+            emit('dust', { pos: this.pos, strength: 1.1 + gearWeight(this.loadout, this.knightId), dir: { x: this.dashX, z: this.dashZ } });
             if (this === G.player && !G.demo) G.blurKick = 1;
         }
-        // Same stamina cost, same duration and the same lockout as a dodge. It does not step: it ducks.
+        // Duck is the timed counter for a side strike only. One hook: controls, bots and the network all call this.
         crouch() {
             const cost = this.guard.dodge;
             if (this.alive && this.stam < cost * 0.67 && this === G.player && !G.demo) emit('stamina');
@@ -291,7 +311,9 @@ export function setup1() {
             this.spend(cost);
             this.attack = null;
             this.queued = null;
-            this.set('crouch', this.guard.dash ?? TUNE.dash);
+            const w = gearWeight(this.loadout, this.knightId);
+            const recover = TUNE.weight.lightRecover + (TUNE.weight.heavyRecover - TUNE.weight.lightRecover) * w;
+            this.set('crouch', TUNE.counter.duck.dur + recover * 0.35);
             emit('sfx', { name: 'playWhoosh', args: [1.35, this.pos] });
             if (this === G.player && !G.demo) G.blurKick = 0.45;
         }
@@ -309,7 +331,7 @@ export function setup1() {
         receive(from, type, power, ox, oz, oy) {
             power = power || 1;
             const a = from.stats(type),
-                heavy = !!(a.heavy || from.charged);
+                heavy = !!from.charged;
             const vx = ox !== undefined ? ox : this.pos.x,
                 vz = oz !== undefined ? oz : this.pos.z,
                 vy = oy !== undefined ? oy : this.yaw;
@@ -317,35 +339,42 @@ export function setup1() {
                 nz = vz - from.pos.z,
                 nl = Math.hypot(nx, nz) || 1;
             const facing = (Math.sin(vy) * -nx + Math.cos(vy) * -nz) / nl;
-            const guarding = this.st === 'parry' && facing > 0.15,
-                ready = this.st === 'windup' && facing > 0.15;
+            const ready = this.st === 'windup' && facing > 0.15;
+            const answer = counterFor(type);
+            const ducking = answer === 'duck' && this.st === 'crouch' && counterActive('duck', this.t);
+            const blocking = answer === 'block' && this.st === 'parry' && facing > 0.15 && counterActive('block', this.t);
+            const dodging = answer === 'dodge' && this.st === 'dash' && counterActive('dodge', this.t);
             let kind = 'hit',
                 dmg = 0;
-            if (this.invuln > 0 || (this.st === 'crouch' && crouchAvoids(type))) kind = 'dodge';
+            if (ducking) kind = counterPerfect('duck', this.t) ? 'perfect' : 'dodge';
+            else if (dodging) kind = counterPerfect('dodge', this.t) ? 'perfect' : 'dodge';
             else if (this.alive && from.alive && this.st === 'active' && this.attack && sameKindStrike(this.attack, type) && Math.random() < CLASH_CHANCE)
                 kind = 'clash';
             else if (ready && this.counter > 0 && family(type) === family(this.attack)) kind = 'counter';
             else if (ready && this.armor)
                 kind = 'armor'; // المرتدة تحمي صاحبها من ضربة واحدة أثناء تجهيزها
-            else if (guarding)
+            else if (blocking)
                 kind =
+                    counterPerfect('block', this.t) ||
                     this.t <= this.guard.perfect + (this.loadout.weapon === 'longsword' ? 0.03 : 0) + (WEAPONS[this.loadout.weapon].perfectBonus || 0)
                         ? 'perfect'
                         : this.stam <= blockCost(from.loadout, this.loadout, type, from.charged)
                           ? 'crush'
                           : 'guard';
             if (kind === 'hit' || kind === 'guard' || kind === 'crush') {
-                let raw = rawDamage(from.loadout, type, { power, roll: 0.93 + Math.random() * 0.14, distance: nl });
+                let raw = rawDamage(from.loadout, type, { power, roll: 0.93 + Math.random() * 0.14, distance: nl, heavy: !!from.charged });
                 if (from.bot && !this.bot) raw *= DIFF[G.difficulty].dmg;
                 // a block lets part of the damage through but never takes the last point of health
                 if (kind === 'hit') dmg = Math.max(1, Math.round(raw * (facing < -0.35 ? 1.3 : 1)));
-                else dmg = Math.max(0, Math.min(Math.floor(this.hp) - 1, throughBlock(raw, this.loadout, from.charged, from.loadout)));
+                else dmg = Math.max(0, Math.min(Math.floor(this.hp) - 1, throughBlock(raw, this.loadout, from.charged, from.loadout, this.shieldBroken)));
             }
             outcome(this, from, kind, dmg, heavy, type);
+            if (this.local) noteGearHit(this, from, kind, type, heavy);
             netEvent(this, from, kind, dmg, heavy, type);
         }
         die(from) {
             this.alive = false;
+            if (!G.demo && (this === G.player || fighters.filter(f => f.alive).length <= 1)) startKillCam(this, !!from?.surge);
             this.attack = null;
             emit('sfx', { name: 'playDeath', args: [this] });
             emit('sfx', { name: 'cheer', args: [true] });
@@ -353,6 +382,8 @@ export function setup1() {
             this.set('dead', 1);
             this.surge = false;
             emit('ring', { pos: this.pos.clone().setY(this.pos.y + 0.9), team: this.team, scale: 3.4 });
+            emit('dust', { pos: this.pos, strength: 1.6, dir: { x: 0, z: 0 } });
+            shake(0.22 + (from ? (WEAPONS[from.loadout?.weapon]?.knockback || 1) * 0.08 : 0));
             if (!G.demo) {
                 G.slowMo = 0.55;
                 emit('popup', { text: this === G.player ? 'سقطت!' : 'سقط ' + this.name, color: '#f87171', who: this, big: true });
@@ -380,19 +411,18 @@ export function setup1() {
             const a = this.attack && this.stats(this.attack);
             switch (this.st) {
                 case 'windup':
-                    // إبقاء زر الضربة مضغوطاً يحوّلها إلى ضربة ثقيلة
-                    if (this.t >= this.dur && this.holding === this.attack && !this.charged && !this.morphed && CHARGEABLE.includes(this.attack)) {
-                        this.charged = true;
-                        this.power *= HEAVY.power;
-                        this.dur += HEAVY.extra;
-                        this.spend(6);
-                    }
-                    if (this.t >= this.dur) {
+                    // Tap stays light. Holding past the tuned time turns the same strike heavy.
+                    if (!this.charged && !this.morphed && this.holding === this.attack && this.t >= TUNE.strike.hold) this.becomeHeavy();
+                    if ((this.charged || this.holding !== this.attack || this.morphed) && this.t >= this.dur) {
                         this.set('active', a.act);
                         if (this === G.player) countStrike(this.attack);
                         emit('sfx', {
                             name: 'playWhoosh',
-                            args: [(a.heavy || this.charged ? 0.8 : 1.15) / Math.sqrt(WEAPONS[this.loadout.weapon].windup), this.pos]
+                            args: [
+                                ((a.heavy || this.charged ? 0.8 : 1.15) / Math.sqrt(WEAPONS[this.loadout.weapon].windup)) *
+                                    (WEAPONS[this.loadout.weapon].tone || 1),
+                                this.pos
+                            ]
                         });
                         if (this.charged || Math.random() < 0.45) emit('sfx', { name: 'playEffort', args: [this, this.charged] });
                         if (this === G.player && !G.demo) G.blurKick = 0.7;
@@ -501,20 +531,13 @@ export function setup1() {
             else if (st === 'active') sp = 0.35;
             else if (st === 'recover') sp = 0.55;
             else if (st === 'parry') sp = 0.5;
-            else if (st === 'crouch') sp = 0.35;
+            else if (st === 'crouch') sp = 0.28;
             else if (st === 'stun' || st === 'hit' || st === 'dead') sp = 0;
-            if (this.stuck > 0) {
-                this.stuck -= dt;
-                this.vel.set(0, 0, 0);
-                return;
-            }
-            let slow = G.effects !== false && world.inStream(this.pos.z) ? MAPS[world.map].special.speed : 1;
-            if (G.effects !== false && world.map === 'desert') {
-                slow *= TUNE.desertWalk * (WEAPONS[this.loadout.weapon].desert ?? 1) * (TUNE.desertShield[this.loadout.shield] || 1);
-            }
+            const slow = 1;
             const fx = Math.sin(this.yaw),
                 fz = Math.cos(this.yaw);
             if (mx * fx + mz * fz < -0.3) sp *= 0.78;
+            const load = gearWeight(this.loadout, this.knightId);
             let tx = mx * WALK_SPEED * this.guard.speed * sp * slow,
                 tz = mz * WALK_SPEED * this.guard.speed * sp * slow;
             if (st === 'active') {
@@ -526,7 +549,8 @@ export function setup1() {
                 this.vel.x = this.dashX * s;
                 this.vel.z = this.dashZ * s;
             } else {
-                const k = 1 - Math.exp(-13 * dt);
+                const accel = TUNE.weight.lightAccel + (TUNE.weight.heavyAccel - TUNE.weight.lightAccel) * load;
+                const k = 1 - Math.exp(-accel * dt);
                 this.vel.x += (tx - this.vel.x) * k;
                 this.vel.z += (tz - this.vel.z) * k;
             }
@@ -538,7 +562,8 @@ export function setup1() {
             // 11. دوران سلس بالكواتيرنيون نحو الهدف
             if (this.alive && this.target && st !== 'stun') {
                 const want = Math.atan2(this.target.pos.x - this.pos.x, this.target.pos.z - this.pos.z);
-                const rate = (st === 'active' ? 2.5 : st === 'windup' ? 8 : 11) * (this.guard.turn ?? 1);
+                const turn = TUNE.weight.lightTurn + (TUNE.weight.heavyTurn - TUNE.weight.lightTurn) * load;
+                const rate = (st === 'active' ? 2.5 : st === 'windup' ? 8 : 11) * (this.guard.turn ?? 1) * turn;
                 this.quat.slerp(tmpQ.setFromAxisAngle(UP, want), 1 - Math.exp(-rate * dt));
                 tmpV.set(0, 0, 1).applyQuaternion(this.quat);
                 this.yaw = Math.atan2(tmpV.x, tmpV.z);
