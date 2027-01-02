@@ -64,8 +64,14 @@ for (const w of weapons) {
     console.log(w, 'average', Math.round(all.reduce((x, y) => x + y, 0) / all.length), 'best', Math.max(...all), JSON.stringify(table[w]));
 }
 for (const w of ['sword', 'falchion', 'mace', 'dagger'])
-    for (const shield of ['small', 'medium', 'large'])
+    for (const shield of ['small', 'medium', 'large']) {
         console.log(w, shield, 'vs longsword', Math.round((await duels({ weapon: w, shield }, bare('longsword'), N * 2, 5000)) * 100));
+        pairs++;
+        if (pairs % 8 === 0) {
+            await p.close();
+            p = await openSim(srv);
+        }
+    }
 if (p.errors.length) console.log(p.errors[0]);
 await p.close();
 srv.close();
